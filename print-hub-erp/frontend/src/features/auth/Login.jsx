@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import './Login.css';
-import bgImage from '../../assets/images/login-bg.jpg.jpg';
 
 function Login() {
+    const navigate = useNavigate();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPass, setShowPass] = useState(false);
@@ -37,16 +38,19 @@ function Login() {
 
         if (valid) {
             console.log('Login submitted:', { email, password });
-            // Authentications or other logic hooks go here
+            navigate('/wedding-cards');
         }
     };
 
     return (
         <div className="limiter">
-            <div
-                className="container-login"
-                style={{ backgroundImage: `url(${bgImage})` }}
-            >
+            <div className="container-login">
+                {/* Modern poppy design elements in beige and brown */}
+                <div className="bg-shape shape-1"></div>
+                <div className="bg-shape shape-2"></div>
+                <div className="bg-shape shape-3"></div>
+                <div className="bg-shape shape-4"></div>
+
                 <div className="wrap-login">
                     <form className="login-form validate-form" onSubmit={handleSubmit}>
                         <span className="login-form-title">
