@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './WeddingCards.css';
 
@@ -50,6 +50,32 @@ function WeddingCards() {
     const [pinModalOpen, setPinModalOpen] = useState(false);
     const [pinInput, setPinInput] = useState('');
     const [pinError, setPinError] = useState('');
+
+    /* ---- Profile Dropdown State & Ref ---- */
+    const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+    const profileRef = useRef(null);
+
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (profileRef.current && !profileRef.current.contains(event.target)) {
+                setProfileDropdownOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+        };
+    }, []);
+
+    const handleServicesClick = () => {
+        setProfileDropdownOpen(false);
+        showToast('Services option selected');
+    };
+
+    const handleSettingsClick = () => {
+        setProfileDropdownOpen(false);
+        showToast('Settings option selected');
+    };
 
     /* ---- Admin Modal & Form States ---- */
     const [modalOpen, setModalOpen] = useState(false);
@@ -253,8 +279,36 @@ function WeddingCards() {
 
             {/* ===== Navbar ===== */}
             <header className="wc-topbar">
-                <div className="wc-topbar-title">
-                    Wedding Cards {isCustomerView && <span className="wc-badge-customer">Customer Catalog</span>}
+                <div className="wc-topbar-brand">
+                    <div className="wc-logo-wrapper" title="Sabari ERP">
+                        <svg className="wc-sabari-emblem" viewBox="0 0 50 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="sabariGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stopColor="#faf2e6" />
+                                    <stop offset="40%" stopColor="#e5c39c" />
+                                    <stop offset="100%" stopColor="#ba8b56" />
+                                </linearGradient>
+                                <linearGradient id="sabariDarkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stopColor="#ad7d49" />
+                                    <stop offset="100%" stopColor="#57381b" />
+                                </linearGradient>
+                            </defs>
+                            <path d="M25 4 L45 16 V38 L25 50 L5 38 V16 Z" stroke="url(#sabariGoldGrad)" strokeWidth="3.5" strokeLinejoin="round" fill="none" />
+                            <path d="M34 15 C34 15 16 15 16 23 C16 31 34 29 34 37 C34 43 16 43 16 43" stroke="url(#sabariGoldGrad)" strokeWidth="4" strokeLinecap="round" fill="none" />
+                            <rect x="33" y="19" width="2" height="4" rx="0.5" fill="url(#sabariGoldGrad)" />
+                            <rect x="37" y="16" width="2" height="7" rx="0.5" fill="url(#sabariGoldGrad)" />
+                            <rect x="41" y="13" width="2" height="10" rx="0.5" fill="url(#sabariGoldGrad)" />
+                            <path d="M16 38 L25 43 L34 38 L25 33 Z" fill="url(#sabariGoldGrad)" opacity="0.9" />
+                            <path d="M16 38 L25 43 V48 L16 43 Z" fill="url(#sabariDarkGrad)" />
+                            <path d="M25 43 L34 38 V43 L25 48 Z" fill="url(#sabariGoldGrad)" />
+                        </svg>
+
+                        <div className="wc-brand-text-container">
+                            <div className="wc-brand-title">SABARI</div>
+                            <div className="wc-brand-tagline">INVENTORY • ORDERS • ANALYTICS</div>
+                        </div>
+                    </div>
+                    {isCustomerView && <span className="wc-badge-customer">Customer Catalog</span>}
                 </div>
 
                 <div className="wc-topbar-actions">
@@ -286,9 +340,40 @@ function WeddingCards() {
                         </button>
                     )}
 
-                    <button className="wc-btn-logout" onClick={() => navigate('/login')}>
-                        Logout
-                    </button>
+                    {/* Profile Dropdown */}
+                    <div className="wc-profile-container" ref={profileRef}>
+                        <button
+                            className="wc-btn-profile-circle"
+                            onClick={() => setProfileDropdownOpen((prev) => !prev)}
+                            aria-expanded={profileDropdownOpen}
+                            title="User Profile"
+                        >
+                            <svg className="wc-profile-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                                <circle cx="12" cy="7" r="4" />
+                            </svg>
+                        </button>
+
+                        {profileDropdownOpen && (
+                            <div className="wc-profile-dropdown">
+                                <button className="wc-dropdown-item" onClick={handleServicesClick}>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                                        <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                                        <line x1="12" y1="22.08" x2="12" y2="12" />
+                                    </svg>
+                                    <span>Services</span>
+                                </button>
+                                <button className="wc-dropdown-item" onClick={handleSettingsClick}>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <circle cx="12" cy="12" r="3" />
+                                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                                    </svg>
+                                    <span>Settings</span>
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </header>
 
