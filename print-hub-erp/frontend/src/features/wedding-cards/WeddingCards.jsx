@@ -67,6 +67,11 @@ function WeddingCards() {
         };
     }, []);
 
+    const handleDashboardClick = () => {
+        setProfileDropdownOpen(false);
+        navigate('/dashboard');
+    };
+
     const handleServicesClick = () => {
         setProfileDropdownOpen(false);
         showToast('Services option selected');
@@ -80,6 +85,7 @@ function WeddingCards() {
     /* ---- Admin Modal & Form States ---- */
     const [modalOpen, setModalOpen] = useState(false);
     const [editingCardId, setEditingCardId] = useState(null);
+    const [currentStock, setCurrentStock] = useState(0);
     const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
 
     const [form, setForm] = useState({
@@ -88,6 +94,7 @@ function WeddingCards() {
         description: '',
         price: '',
         stock: '',
+        addStock: '',
     });
     const [imagePreview, setImagePreview] = useState('');
     const [imageFile, setImageFile] = useState(null);
@@ -153,7 +160,8 @@ function WeddingCards() {
 
     const handleOpenAddModal = () => {
         setEditingCardId(null);
-        setForm({ title: '', category: '', description: '', price: '', stock: '' });
+        setCurrentStock(0);
+        setForm({ title: '', category: '', description: '', price: '', stock: '', addStock: '' });
         setImagePreview('');
         setImageFile(null);
         setModalOpen(true);
@@ -161,12 +169,15 @@ function WeddingCards() {
 
     const handleOpenEditModal = (card) => {
         setEditingCardId(card.id);
+        const baseStock = card.stock !== undefined ? card.stock : 0;
+        setCurrentStock(baseStock);
         setForm({
             title: card.title || '',
             category: card.category || '',
             description: card.description || '',
             price: card.price !== undefined ? card.price : '',
-            stock: card.stock !== undefined ? card.stock : '',
+            stock: baseStock,
+            addStock: '',
         });
         setImagePreview(card.image || '');
         setImageFile(null);
@@ -176,7 +187,8 @@ function WeddingCards() {
     const handleCloseModal = () => {
         setModalOpen(false);
         setEditingCardId(null);
-        setForm({ title: '', category: '', description: '', price: '', stock: '' });
+        setCurrentStock(0);
+        setForm({ title: '', category: '', description: '', price: '', stock: '', addStock: '' });
         setImagePreview('');
         setImageFile(null);
     };
@@ -184,6 +196,12 @@ function WeddingCards() {
     const handleSubmit = (e) => {
         e.preventDefault();
         if (!form.title.trim()) return;
+
+        const addedUnits = parseInt(form.addStock, 10);
+        const hasAddStock = form.addStock !== '' && !isNaN(addedUnits);
+        const finalStock = editingCardId
+            ? (hasAddStock ? Math.max(0, currentStock + addedUnits) : (parseInt(form.stock, 10) || 0))
+            : (parseInt(form.stock, 10) || 0);
 
         if (editingCardId) {
             setCards(
@@ -195,13 +213,13 @@ function WeddingCards() {
                             category: form.category.trim(),
                             description: form.description.trim(),
                             price: parseFloat(form.price) || 0,
-                            stock: parseInt(form.stock, 10) || 0,
+                            stock: finalStock,
                             image: imagePreview,
                         }
                         : c
                 )
             );
-            showToast('Card updated successfully!');
+            showToast(`Card updated successfully! Stock: ${finalStock}`);
         } else {
             const newCard = {
                 id: Date.now(),
@@ -209,7 +227,7 @@ function WeddingCards() {
                 category: form.category.trim(),
                 description: form.description.trim(),
                 price: parseFloat(form.price) || 0,
-                stock: parseInt(form.stock, 10) || 0,
+                stock: finalStock,
                 image: imagePreview,
             };
             setCards([newCard, ...cards]);
@@ -356,6 +374,15 @@ function WeddingCards() {
 
                         {profileDropdownOpen && (
                             <div className="wc-profile-dropdown">
+                                <button className="wc-dropdown-item" onClick={handleDashboardClick}>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <rect x="3" y="3" width="7" height="9" rx="1" />
+                                        <rect x="14" y="3" width="7" height="5" rx="1" />
+                                        <rect x="14" y="12" width="7" height="9" rx="1" />
+                                        <rect x="3" y="16" width="7" height="5" rx="1" />
+                                    </svg>
+                                    <span>Dashboard</span>
+                                </button>
                                 <button className="wc-dropdown-item" onClick={handleServicesClick}>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
@@ -617,31 +644,109 @@ function WeddingCards() {
                             </div>
 
                             {/* Price & Stock */}
-                            <div className="wc-field-row">
-                                <div className="wc-field">
-                                    <label>Buying Price (₹)</label>
-                                    <input
-                                        type="number"
-                                        name="price"
-                                        placeholder="0.00"
-                                        min="0"
-                                        step="0.01"
-                                        value={form.price}
-                                        onChange={handleChange}
-                                    />
+                            {!editingCardId ? (
+                                <div className="wc-field-row">
+                                    <div className="wc-field">
+                                        <label>Buying Price (₹)</label>
+                                        <input
+                                            type="number"
+                                            name="price"
+                                            placeholder="0.00"
+                                            min="0"
+                                            step="0.01"
+                                            value={form.price}
+                                            onChange={handleChange}
+                                        />
+                                    </div>
+                                    <div className="wc-field">
+                                        <label>Initial Stock</label>
+                                        <input
+                                            type="number"
+                                            name="stock"
+                                            placeholder="0"
+                                            min="0"
+                                            value={form.stock}
+                                            onChange={handleChange}
+                                        />
+                                    </div>
                                 </div>
-                                <div className="wc-field">
-                                    <label>Stock</label>
-                                    <input
-                                        type="number"
-                                        name="stock"
-                                        placeholder="0"
-                                        min="0"
-                                        value={form.stock}
-                                        onChange={handleChange}
-                                    />
-                                </div>
-                            </div>
+                            ) : (
+                                <>
+                                    <div className="wc-field-row">
+                                        <div className="wc-field">
+                                            <label>Buying Price (₹)</label>
+                                            <input
+                                                type="number"
+                                                name="price"
+                                                placeholder="0.00"
+                                                min="0"
+                                                step="0.01"
+                                                value={form.price}
+                                                onChange={handleChange}
+                                            />
+                                        </div>
+                                        <div className="wc-field">
+                                            <label>Current Stock</label>
+                                            <div className="wc-current-stock-box">
+                                                <span className="wc-current-stock-num">{currentStock}</span>
+                                                <span className="wc-current-stock-unit">units currently in stock</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="wc-field-row wc-stock-calc-row">
+                                        <div className="wc-field">
+                                            <label className="wc-label-with-tag">
+                                                <span>Add Stock (+)</span>
+                                                <span className="wc-label-tag">Auto-Calculates</span>
+                                            </label>
+                                            <input
+                                                type="number"
+                                                name="addStock"
+                                                placeholder="e.g. 50"
+                                                min="0"
+                                                value={form.addStock}
+                                                onChange={handleChange}
+                                            />
+                                            <span className="wc-field-hint">Added directly to current stock ({currentStock})</span>
+                                        </div>
+
+                                        <div className="wc-field">
+                                            <label>New Total Stock</label>
+                                            <input
+                                                type="number"
+                                                name="stock"
+                                                placeholder="0"
+                                                min="0"
+                                                value={
+                                                    form.addStock !== '' && !isNaN(parseInt(form.addStock, 10))
+                                                        ? Math.max(0, currentStock + parseInt(form.addStock, 10))
+                                                        : form.stock
+                                                }
+                                                onChange={(e) => {
+                                                    setForm({ ...form, stock: e.target.value, addStock: '' });
+                                                }}
+                                            />
+                                            <span className="wc-field-hint">
+                                                {form.addStock !== '' && !isNaN(parseInt(form.addStock, 10))
+                                                    ? 'Auto-calculated'
+                                                    : 'Direct total stock'}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {form.addStock !== '' && !isNaN(parseInt(form.addStock, 10)) && (
+                                        <div className="wc-stock-formula-banner">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                                <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                                            </svg>
+                                            <span>
+                                                Current <strong>{currentStock}</strong> + Added <strong>+{parseInt(form.addStock, 10)}</strong> = New Total <strong>{Math.max(0, currentStock + parseInt(form.addStock, 10))} units</strong>
+                                            </span>
+                                        </div>
+                                    )}
+                                </>
+                            )}
 
                             {/* Description */}
                             <div className="wc-field">
