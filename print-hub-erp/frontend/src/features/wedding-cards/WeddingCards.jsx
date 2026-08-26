@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './WeddingCards.css';
 
@@ -203,19 +203,19 @@ function WeddingCards() {
             ? (hasAddStock ? Math.max(0, currentStock + addedUnits) : (parseInt(form.stock, 10) || 0))
             : (parseInt(form.stock, 10) || 0);
 
-        if (editingCardId) {
-            setCards(
-                cards.map((c) =>
+            if (editingCardId) {
+                setCards((prev) =>
+                    prev.map((c) =>
                     c.id === editingCardId
                         ? {
-                            ...c,
-                            title: form.title.trim(),
-                            category: form.category.trim(),
-                            description: form.description.trim(),
-                            price: parseFloat(form.price) || 0,
-                            stock: finalStock,
-                            image: imagePreview,
-                        }
+                                  ...c,
+                                  title: form.title.trim(),
+                                  category: form.category.trim(),
+                                  description: form.description.trim(),
+                                  price: parseFloat(form.price) || 0,
+                                  stock: finalStock,
+                                  image: imagePreview,
+                              }
                         : c
                 )
             );
@@ -230,7 +230,7 @@ function WeddingCards() {
                 stock: finalStock,
                 image: imagePreview,
             };
-            setCards([newCard, ...cards]);
+                setCards((prev) => [newCard, ...prev]);
             showToast('New card added successfully!');
         }
 
@@ -238,7 +238,7 @@ function WeddingCards() {
     };
 
     const handleDelete = (id) => {
-        setCards(cards.filter((c) => c.id !== id));
+        setCards((prev) => prev.filter((c) => c.id !== id));
         showToast('Card removed.');
     };
 
@@ -279,10 +279,24 @@ function WeddingCards() {
         setOrderingCard(null);
     };
 
-    const showToast = (msg) => {
+    const toastTimerRef = useRef(null);
+    useEffect(() => {
+        return () => {
+            if (toastTimerRef.current) {
+                clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    const showToast = useCallback((msg) => {
         setToastMessage(msg);
-        setTimeout(() => setToastMessage(''), 3500);
-    };
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => {
+            setToastMessage('');
+            toastTimerRef.current = null;
+        }, 3500);
+    }, []);
 
     const stockLabel = (qty) => {
         if (qty <= 0) return { text: 'Out of stock', cls: 'out-of-stock' };

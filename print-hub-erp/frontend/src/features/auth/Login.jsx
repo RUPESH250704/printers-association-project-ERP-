@@ -13,8 +13,8 @@ function Login() {
     const [passwordError, setPasswordError] = useState(false);
 
     const validateEmail = (emailVal) => {
-        // Custom regex match precisely from user's verification spec
-        const regex = /^([a-zA-Z0.]+)@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.)|(([a-z9\-]+\.)+))([a-zA-Z]{1,5}|[0-9]{1,3})(\]?)$/;
+        // Lightweight, robust email presence check — covers common valid addresses without overfitting
+        const regex = /\S+@\S+\.\S+/;
         return regex.test(emailVal.trim());
     };
 

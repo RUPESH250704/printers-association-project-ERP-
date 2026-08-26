@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Dashboard.css';
 
@@ -185,8 +185,8 @@ function Dashboard() {
         });
     }, [chartPoints, maxVal, maxVolume, chartAreaWidth, chartAreaHeight, padding]);
 
-    // Helper to generate smooth cubic bezier path
-    const generateSmoothPath = (pts, key) => {
+    // Helper to generate smooth cubic bezier path (stable reference)
+    const generateSmoothPath = useCallback((pts, key) => {
         if (!pts.length) return '';
         let d = `M ${pts[0].x} ${pts[0][key]}`;
         for (let i = 0; i < pts.length - 1; i++) {
@@ -203,9 +203,9 @@ function Dashboard() {
             d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2[key]}`;
         }
         return d;
-    };
+    }, []);
 
-    const revenueLinePath = useMemo(() => generateSmoothPath(computedPoints, 'yRevenue'), [computedPoints]);
+    const revenueLinePath = useMemo(() => generateSmoothPath(computedPoints, 'yRevenue'), [computedPoints, generateSmoothPath]);
     const investedLinePath = useMemo(() => generateSmoothPath(computedPoints, 'yInvested'), [computedPoints]);
 
     const revenueAreaPath = useMemo(() => {
@@ -215,12 +215,12 @@ function Dashboard() {
         const last = computedPoints[computedPoints.length - 1];
         const bottom = padding.top + chartAreaHeight;
         return `${line} L ${last.x} ${bottom} L ${first.x} ${bottom} Z`;
-    }, [computedPoints, chartAreaHeight, padding]);
+    }, [computedPoints, chartAreaHeight, padding, generateSmoothPath]);
 
     // Active hovered point details
     const activePoint = hoveredPointIndex !== null ? computedPoints[hoveredPointIndex] : null;
 
-    const handleMouseMove = (e) => {
+    const handleMouseMove = useCallback((e) => {
         if (!svgRef.current || !computedPoints.length) return;
         const rect = svgRef.current.getBoundingClientRect();
         const mouseX = ((e.clientX - rect.left) / rect.width) * svgWidth;
@@ -236,11 +236,11 @@ function Dashboard() {
             }
         });
         setHoveredPointIndex(closestIdx);
-    };
+    }, [computedPoints]);
 
-    const handleMouseLeave = () => {
+    const handleMouseLeave = useCallback(() => {
         setHoveredPointIndex(null);
-    };
+    }, []);
 
     const completedRatio = Math.round(
         (currentStats.completed / (currentStats.completed + currentStats.remaining)) * 100
