@@ -55,7 +55,7 @@
 .ph-topbar {
     position: sticky;
     top: 0;
-    z-index: 100;
+    z-index: 1000;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -163,6 +163,7 @@
 /* Avatar Button */
 .ph-profile-menu-wrap {
     position: relative;
+    z-index: 1001;
 }
 
 .ph-profile-avatar-btn {
@@ -201,7 +202,8 @@
     border-radius: 14px;
     padding: 8px;
     box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
-    z-index: 120;
+    z-index: 1002;
+    pointer-events: auto;
     animation: phFadeIn 0.2s ease;
 }
 
@@ -240,6 +242,7 @@
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
+    pointer-events: auto;
     transition: all 0.15s ease;
 }
 

@@ -297,7 +297,13 @@ function Dashboard() {
                                     <span className="ph-user-name">Press Operator</span>
                                     <span className="ph-user-role">Administrator</span>
                                 </div>
-                                <button className="ph-dropdown-item active" onClick={() => setProfileDropdownOpen(false)}>
+                                <button
+                                    className="ph-dropdown-item active"
+                                    onClick={() => {
+                                        setProfileDropdownOpen(false);
+                                        navigate('/dashboard');
+                                    }}
+                                >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <rect x="3" y="3" width="7" height="9" rx="1" />
                                         <rect x="14" y="3" width="7" height="5" rx="1" />

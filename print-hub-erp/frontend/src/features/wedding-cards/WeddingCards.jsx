@@ -1,5 +1,10 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import WeddingCeremonyScene from './WeddingCeremonyScene';
+import useScrollReveal from './useScrollReveal';
+import ThreeDPhotoCarousel from '@/components/ui/3d-carousel';
+import CAROUSEL_CARDS from '@/assets/cards';
+import WarpText from './WarpText';
 import './WeddingCards.css';
 
 /* ---- Sample seed data ---- */
@@ -41,15 +46,37 @@ const getTodayDate = () => {
     return today.toISOString().split('T')[0];
 };
 
+function useScrollY() {
+    const [scrollY, setScrollY] = useState(0);
+
+    useEffect(() => {
+        let ticking = false;
+        const handleScroll = () => {
+            if (ticking) return;
+            window.requestAnimationFrame(() => {
+                setScrollY(window.scrollY);
+                ticking = false;
+            });
+            ticking = true;
+        };
+        window.addEventListener('scroll', handleScroll, { passive: true });
+        return () => window.removeEventListener('scroll', handleScroll);
+    }, []);
+
+    return scrollY;
+}
+
 function WeddingCards() {
     const navigate = useNavigate();
     const [cards, setCards] = useState(INITIAL_CARDS);
+    const scrollY = useScrollY();
 
     /* ---- Mode & PIN States ---- */
     const [isCustomerView, setIsCustomerView] = useState(false);
     const [pinModalOpen, setPinModalOpen] = useState(false);
     const [pinInput, setPinInput] = useState('');
     const [pinError, setPinError] = useState('');
+    const pinSlotRefs = useRef([]);
 
     /* ---- Profile Dropdown State & Ref ---- */
     const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -114,20 +141,17 @@ function WeddingCards() {
     const [toastMessage, setToastMessage] = useState('');
 
     // Dynamic category list
-    const availableCategories = useMemo(() => {
-        const cats = new Set();
-        cards.forEach((c) => {
-            if (c.category) cats.add(c.category);
-        });
-        PREDEFINED_CATEGORIES.forEach((cat) => cats.add(cat));
-        return ['All', ...Array.from(cats)];
-    }, [cards]);
+    const availableCategories = ['All', ...new Set([
+        ...cards.map((card) => card.category).filter(Boolean),
+        ...PREDEFINED_CATEGORIES,
+    ])];
 
     // Filtered cards
-    const filteredCards = useMemo(() => {
-        if (selectedCategoryFilter === 'All') return cards;
-        return cards.filter((card) => card.category === selectedCategoryFilter);
-    }, [cards, selectedCategoryFilter]);
+    const filteredCards = selectedCategoryFilter === 'All'
+        ? cards
+        : cards.filter((card) => card.category === selectedCategoryFilter);
+
+    const gridRef = useScrollReveal([filteredCards.length, selectedCategoryFilter]);
 
     /* ---- Form & PIN Handlers ---- */
     const handleChange = (e) => {
@@ -155,6 +179,28 @@ function WeddingCards() {
             showToast(nextMode ? 'Entered Customer Display Mode' : 'Exited Customer Display Mode (Admin Mode)');
         } else {
             setPinError('Incorrect PIN. Please try again.');
+        }
+    };
+
+    const handlePinSlotChange = (index, value) => {
+        const digits = value.replace(/\D/g, '');
+        if (!digits) {
+            setPinInput((current) => current.slice(0, index) + current.slice(index + 1));
+            setPinError('');
+            return;
+        }
+
+        const nextPin = index === 0 && digits.length > 1
+            ? digits.slice(0, 4)
+            : `${pinInput.slice(0, index)}${digits[0]}${pinInput.slice(index + 1)}`.slice(0, 4);
+        setPinInput(nextPin);
+        setPinError('');
+        pinSlotRefs.current[Math.min(index + digits.length, 3)]?.focus();
+    };
+
+    const handlePinSlotKeyDown = (index, event) => {
+        if (event.key === 'Backspace' && !pinInput[index] && index > 0) {
+            pinSlotRefs.current[index - 1]?.focus();
         }
     };
 
@@ -306,6 +352,8 @@ function WeddingCards() {
 
     return (
         <div className="wc-page">
+            <WeddingCeremonyScene className="wc-scene-canvas" />
+            <div className="wc-scene-fade" aria-hidden="true" />
             {/* Notification Toast */}
             {toastMessage && <div className="wc-toast">{toastMessage}</div>}
 
@@ -420,14 +468,47 @@ function WeddingCards() {
 
             {/* ===== Body ===== */}
             <main className="wc-body">
-                <h1 className="wc-heading">
-                    {isCustomerView ? 'Wedding Card Catalog' : 'Wedding Cards Inventory'}
-                </h1>
-                <p className="wc-subheading">
-                    {isCustomerView
-                        ? 'Browse our exclusive wedding card collections and place your order.'
-                        : 'Manage your wedding card inventory — view, add, edit, or remove cards.'}
-                </p>
+                {/* Hero Section with Title on Left & 3D Carousel on Right */}
+                <div className="wc-hero-section">
+                    <div
+                        className="wc-hero-text"
+                        style={{ transform: `translateY(${Math.min(scrollY * 0.12, 40)}px)`, opacity: 1 - Math.min(scrollY / 420, 0.6) }}
+                    >
+                        <span className="wc-eyebrow">{isCustomerView ? 'The Collection' : 'Inventory Console'}</span>
+                        <div className="wc-warp-heading-container">
+                            <WarpText
+                                text={isCustomerView ? "Wedding Cards\nCatalog" : "Wedding Cards\nInventory"}
+                                color="#f5e6d3"
+                                warpStrength={0.08}
+                                warpScale={1.7}
+                                speed={0.55}
+                                pointerInfluence={0.42}
+                                pointerStrength={0.38}
+                                refraction={0.018}
+                                ripple
+                                fontSize={84}
+                                fontWeight={800}
+                                style={{ height: '200px', width: '100%' }}
+                                fontFamily="'Outfit', sans-serif"
+                                letterSpacing={-0.035}
+                                lineHeight={0.96}
+                                align="left"
+                            />
+                        </div>
+                        <p className="wc-subheading">
+                            {isCustomerView
+                                ? 'Browse our exclusive wedding card collections and place your order.'
+                                : 'Manage your wedding card inventory — view, add, edit, or remove cards.'}
+                        </p>
+                    </div>
+
+                    <div className="wc-hero-carousel-container">
+                        <ThreeDPhotoCarousel
+                            images={CAROUSEL_CARDS}
+                            height={310}
+                        />
+                    </div>
+                </div>
 
                 {/* ===== Category Filter Bar ===== */}
                 <div className="wc-filter-bar">
@@ -446,7 +527,7 @@ function WeddingCards() {
                 </div>
 
                 {/* ===== Card Grid ===== */}
-                <div className="wc-grid">
+                <div className="wc-grid" ref={gridRef}>
                     {filteredCards.length === 0 ? (
                         <div className="wc-empty">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1">
@@ -457,10 +538,15 @@ function WeddingCards() {
                             <p>No wedding cards found{selectedCategoryFilter !== 'All' ? ` for "${selectedCategoryFilter}" category` : ''}.</p>
                         </div>
                     ) : (
-                        filteredCards.map((card) => {
+                        filteredCards.map((card, index) => {
                             const stock = stockLabel(card.stock);
                             return (
-                                <div className="wc-card" key={card.id}>
+                                <div
+                                    className="wc-card"
+                                    key={card.id}
+                                    data-reveal
+                                    style={{ transitionDelay: `${(index % 6) * 70}ms` }}
+                                >
                                     {/* Edit / Delete overlay buttons (Admin mode only) */}
                                     {!isCustomerView && (
                                         <div className="wc-card-actions">
@@ -559,18 +645,25 @@ function WeddingCards() {
                                     : 'Enter PIN to access Customer Display Mode (Default PIN: 1234)'}
                             </p>
                             <div className="wc-field">
-                                <input
-                                    type="password"
-                                    placeholder="Enter 4-digit PIN"
-                                    value={pinInput}
-                                    onChange={(e) => {
-                                        setPinInput(e.target.value);
-                                        setPinError('');
-                                    }}
-                                    maxLength={8}
-                                    autoFocus
-                                    required
-                                />
+                                <label htmlFor="pin-slot-0">Enter 4-digit PIN</label>
+                                <div className="wc-pin-slots" role="group" aria-label="Enter 4-digit PIN">
+                                    {[0, 1, 2, 3].map((index) => (
+                                        <input
+                                            key={index}
+                                            id={`pin-slot-${index}`}
+                                            ref={(element) => { pinSlotRefs.current[index] = element; }}
+                                            className="wc-pin-slot"
+                                            type="password"
+                                            inputMode="numeric"
+                                            maxLength={index === 0 ? 4 : 1}
+                                            value={pinInput[index] || ''}
+                                            onChange={(e) => handlePinSlotChange(index, e.target.value)}
+                                            onKeyDown={(e) => handlePinSlotKeyDown(index, e)}
+                                            autoFocus={index === 0}
+                                            aria-label={`PIN digit ${index + 1}`}
+                                        />
+                                    ))}
+                                </div>
                                 {pinError && <span className="wc-pin-error">{pinError}</span>}
                             </div>
                             <button type="submit" className="wc-btn-submit">
