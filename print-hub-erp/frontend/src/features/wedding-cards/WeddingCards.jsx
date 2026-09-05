@@ -100,6 +100,11 @@ function WeddingCards() {
         navigate('/dashboard');
     };
 
+    const handleWeddingCardsClick = () => {
+        setProfileDropdownOpen(false);
+        navigate('/wedding-cards');
+    };
+
     const handleServicesClick = () => {
         setProfileDropdownOpen(false);
         navigate('/services');
@@ -465,6 +470,14 @@ function WeddingCards() {
                                         <rect x="3" y="16" width="7" height="5" rx="1" />
                                     </svg>
                                     <span>Dashboard</span>
+                                </button>
+                                <button className="wc-dropdown-item active" onClick={handleWeddingCardsClick}>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                                        <circle cx="8.5" cy="8.5" r="1.5" />
+                                        <polyline points="21 15 16 10 5 21" />
+                                    </svg>
+                                    <span>Wedding Cards Inventory</span>
                                 </button>
                                 <button className="wc-dropdown-item" onClick={handleServicesClick}>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

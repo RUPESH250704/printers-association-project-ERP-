@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
-import { getStockHistory, addStockRecord, logInkPurchase } from './stockHistoryStore';
+import { getStockHistory, addStockRecord, getInkPurchases, logInkPurchase } from './stockHistoryStore';
 import './Services.css';
 
 /* ---- Offset Inks Catalog ---- */
@@ -315,6 +315,18 @@ export default function Services() {
     const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
     const [orderConfirmedModal, setOrderConfirmedModal] = useState(null);
 
+    const [inkView, setInkView] = useState('inks'); // 'inks' | 'history'
+    const [inkPurchaseHistory, setInkPurchaseHistory] = useState([]);
+
+    const refreshInkPurchaseHistory = () => setInkPurchaseHistory(getInkPurchases());
+
+    useEffect(() => {
+        refreshInkPurchaseHistory();
+        const handleUpdate = () => refreshInkPurchaseHistory();
+        window.addEventListener('sabari-ink-purchases-updated', handleUpdate);
+        return () => window.removeEventListener('sabari-ink-purchases-updated', handleUpdate);
+    }, []);
+
     const handleQtyChange = (inkId, delta) => {
         setInkQuantities((prev) => ({
             ...prev,
@@ -481,17 +493,6 @@ export default function Services() {
                         <span>Wedding Cards</span>
                     </button>
 
-                    {/* Cart Trigger Button */}
-                    <button className="svc-cart-pill-btn" onClick={() => setCartDrawerOpen(true)} title="View Cart">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-                            <circle cx="9" cy="21" r="1" />
-                            <circle cx="20" cy="21" r="1" />
-                            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-                        </svg>
-                        <span>Ink Cart</span>
-                        <span className="svc-cart-count-badge">{cartTotals.totalItems}</span>
-                    </button>
-
                     {/* Profile Dropdown */}
                     <div className="svc-profile-container" ref={profileRef}>
                         <button
@@ -508,16 +509,9 @@ export default function Services() {
 
                         {profileOpen && (
                             <div className="svc-profile-dropdown">
-                                <div className="svc-dropdown-header">
-                                    <span className="svc-user-name">Press Operator</span>
-                                    <span className="svc-user-role">Administrator</span>
-                                </div>
                                 <button
                                     className="svc-dropdown-item"
-                                    onClick={() => {
-                                        setProfileOpen(false);
-                                        navigate('/dashboard');
-                                    }}
+                                    onClick={() => { setProfileOpen(false); navigate('/dashboard'); }}
                                 >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <rect x="3" y="3" width="7" height="9" rx="1" />
@@ -529,10 +523,7 @@ export default function Services() {
                                 </button>
                                 <button
                                     className="svc-dropdown-item"
-                                    onClick={() => {
-                                        setProfileOpen(false);
-                                        navigate('/wedding-cards');
-                                    }}
+                                    onClick={() => { setProfileOpen(false); navigate('/wedding-cards'); }}
                                 >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
@@ -541,13 +532,26 @@ export default function Services() {
                                     </svg>
                                     <span>Wedding Cards Inventory</span>
                                 </button>
-                                <button className="svc-dropdown-item active">
+                                <button
+                                    className="svc-dropdown-item active"
+                                    onClick={() => { setProfileOpen(false); navigate('/services'); }}
+                                >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
                                         <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
                                         <line x1="12" y1="22.08" x2="12" y2="12" />
                                     </svg>
                                     <span>Services Hub</span>
+                                </button>
+                                <button
+                                    className="svc-dropdown-item"
+                                    onClick={() => { setProfileOpen(false); showToast('Settings option selected'); }}
+                                >
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <circle cx="12" cy="12" r="3" />
+                                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                                    </svg>
+                                    <span>Settings</span>
                                 </button>
                             </div>
                         )}
@@ -1045,6 +1049,31 @@ export default function Services() {
                             </button>
                         </div>
 
+                        {/* Inks / Purchase History toggle */}
+                        <div className="svc-ink-view-toggle">
+                            <button
+                                className={`svc-ink-view-btn ${inkView === 'inks' ? 'active' : ''}`}
+                                onClick={() => setInkView('inks')}
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+                                </svg>
+                                <span>Inks</span>
+                            </button>
+                            <button
+                                className={`svc-ink-view-btn ${inkView === 'history' ? 'active' : ''}`}
+                                onClick={() => setInkView('history')}
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                    <circle cx="12" cy="12" r="10" />
+                                    <polyline points="12 6 12 12 16 14" />
+                                </svg>
+                                <span>Purchase History</span>
+                            </button>
+                        </div>
+
+                        {inkView === 'inks' ? (
+
                         <div className="svc-ink-grid">
                             {OFFSET_INKS.map((ink) => {
                                 const currentQty = inkQuantities[ink.id] || 1;
@@ -1150,6 +1179,56 @@ export default function Services() {
                                 );
                             })}
                         </div>
+                        ) : (
+                            <div className="svc-purchase-history-list">
+                                {inkPurchaseHistory.length === 0 ? (
+                                    <div className="svc-cart-empty">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                                            <circle cx="12" cy="12" r="10" />
+                                            <polyline points="12 6 12 12 16 14" />
+                                        </svg>
+                                        <p>No ink purchases placed yet.</p>
+                                    </div>
+                                ) : (
+                                    inkPurchaseHistory.map((order) => (
+                                        <div className="svc-purchase-order-card" key={order.orderId}>
+                                            <div className="svc-purchase-order-header">
+                                                <div>
+                                                    <span className="svc-purchase-order-id">{order.orderId}</span>
+                                                    <span className="svc-purchase-order-date">
+                                                        {new Date(order.date).toLocaleDateString('en-IN', {
+                                                            day: '2-digit',
+                                                            month: 'short',
+                                                            year: 'numeric',
+                                                        })}
+                                                    </span>
+                                                </div>
+                                                <span className="svc-purchase-order-total">
+                                                    ₹{order.total.toLocaleString('en-IN')}
+                                                </span>
+                                            </div>
+                                            <div className="svc-purchase-order-items">
+                                                {order.items.map((item) => (
+                                                    <div className="svc-purchase-order-item-row" key={item.id}>
+                                                        <span
+                                                            className="svc-purchase-item-swatch"
+                                                            style={{ backgroundColor: item.swatch }}
+                                                        />
+                                                        <span className="svc-purchase-item-name">{item.name}</span>
+                                                        <span className="svc-purchase-item-qty">
+                                                            {item.quantity} {item.unit}s
+                                                        </span>
+                                                        <span className="svc-purchase-item-total">
+                                                            ₹{item.lineTotal.toLocaleString('en-IN')}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        )}
                     </div>
                 )}
 
