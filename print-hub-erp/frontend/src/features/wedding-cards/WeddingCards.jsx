@@ -660,11 +660,11 @@ function WeddingCards() {
 
             {/* ===== PIN Modal ===== */}
             {pinModalOpen && (
-                <div className="wc-modal-overlay" onClick={() => setPinModalOpen(false)}>
-                    <div className="wc-modal wc-pin-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="wc-modal-overlay" onClick={() => { setPinModalOpen(false); setPinInput(''); setPinError(''); }}>
+                    <div className="wc-pin-modal-dark" onClick={(e) => e.stopPropagation()}>
                         <div className="wc-modal-header">
                             <h2>Enter Security PIN</h2>
-                            <button className="wc-modal-close" onClick={() => setPinModalOpen(false)}>
+                            <button className="wc-modal-close wc-modal-close--dark" onClick={() => { setPinModalOpen(false); setPinInput(''); setPinError(''); }}>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                     <line x1="18" y1="6" x2="6" y2="18" />
                                     <line x1="6" y1="6" x2="18" y2="18" />
@@ -675,18 +675,18 @@ function WeddingCards() {
                         <form className="wc-modal-body" onSubmit={handlePinSubmit}>
                             <p className="wc-pin-hint">
                                 {isCustomerView
-                                    ? 'Enter PIN to exit Customer Display Mode and switch to Admin Mode (Default PIN: 1234)'
-                                    : 'Enter PIN to access Customer Display Mode (Default PIN: 1234)'}
+                                    ? 'Enter PIN to exit Customer Display Mode and switch to Admin Mode'
+                                    : 'Enter PIN to access Customer Display Mode'}
                             </p>
-                            <div className="wc-field">
-                                <label htmlFor="pin-slot-0">Enter 4-digit PIN</label>
-                                <div className="wc-pin-slots" role="group" aria-label="Enter 4-digit PIN">
+                            <div className="wc-otp-field">
+                                <label className="wc-otp-label">Enter 4-digit PIN</label>
+                                <div className="wc-otp-group" role="group" aria-label="Enter 4-digit PIN">
                                     {[0, 1, 2, 3].map((index) => (
                                         <input
                                             key={index}
                                             id={`pin-slot-${index}`}
                                             ref={(element) => { pinSlotRefs.current[index] = element; }}
-                                            className="wc-pin-slot"
+                                            className={`wc-otp-slot${pinInput[index] ? ' wc-otp-slot--filled' : ''}`}
                                             type="password"
                                             inputMode="numeric"
                                             maxLength={index === 0 ? 4 : 1}

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
 import './Dashboard.css';
 
 /* ---- Mock Historical Datasets by Timeframe ---- */
@@ -248,6 +249,8 @@ function Dashboard() {
 
     return (
         <div className="ph-dashboard-root">
+            <WeddingCeremonyScene className="ph-scene-canvas" />
+            <div className="ph-scene-fade" aria-hidden="true" />
             {toastMessage && <div className="ph-toast">{toastMessage}</div>}
 
             {/* ===== Top Navbar ===== */}
@@ -276,8 +279,8 @@ function Dashboard() {
                             <path d="M25 43 L34 38 V43 L25 48 Z" fill="url(#phSabariGoldGrad)" />
                         </svg>
                         <div className="ph-brand-text">
-                            <span className="ph-brand-name">SABARI</span>
-                            <span className="ph-brand-sub">CONTROL ROOM • ERP</span>
+                            <div className="ph-brand-name">SABARI</div>
+                            <div className="ph-brand-sub">CONTROL ROOM • ERP</div>
                         </div>
                     </div>
                 </div>

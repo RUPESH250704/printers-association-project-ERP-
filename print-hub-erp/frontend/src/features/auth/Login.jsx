@@ -37,8 +37,7 @@ function Login() {
         }
 
         if (valid) {
-            console.log('Login submitted:', { email, password });
-            navigate('/wedding-cards');
+            navigate('/dashboard');
         }
     };
 

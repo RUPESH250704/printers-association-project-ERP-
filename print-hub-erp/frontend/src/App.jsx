@@ -31,12 +31,12 @@ function App() {
                     }
                 >
                     <Routes>
-                        <Route path="/" element={<Navigate to="/wedding-cards" replace />} />
+                        <Route path="/" element={<Navigate to="/login" replace />} />
                         <Route path="/login" element={<Login />} />
                         <Route path="/wedding-cards" element={<WeddingCards />} />
                         <Route path="/dashboard" element={<Dashboard />} />
                         <Route path="/services" element={<Services />} />
-                        <Route path="*" element={<Navigate to="/wedding-cards" replace />} />
+                        <Route path="*" element={<Navigate to="/login" replace />} />
                     </Routes>
                 </Suspense>
             </Router>

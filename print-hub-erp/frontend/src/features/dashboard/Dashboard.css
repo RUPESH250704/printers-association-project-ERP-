@@ -29,26 +29,39 @@
     --ph-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'SF Mono', Consolas, monospace;
 }
 
-/* ---------- Page Root ---------- */
+/* ---------- Page Root + Ceremony Scene Backdrop (same as Wedding Cards & Services) ---------- */
 .ph-dashboard-root {
-    min-height: 100vh;
+    position: relative;
+    isolation: isolate;
+    overflow-x: hidden;
+    min-height: 100dvh;
     background-color: var(--ph-bg-base);
+    background-image: radial-gradient(circle at 70% 8%, rgba(191, 103, 77, 0.15), transparent 32%),
+        linear-gradient(180deg, #151617 0%, #1d1e1e 48%, #151617 100%);
     color: var(--ph-text-primary);
     font-family: var(--ph-font-sans);
-    position: relative;
-    overflow-x: hidden;
 }
 
-/* Subtle background press texture grid */
-.ph-dashboard-root::before {
-    content: '';
+.ph-scene-canvas {
     position: fixed;
     inset: 0;
-    background-image: 
-        radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.03) 1px, transparent 0);
-    background-size: 32px 32px;
-    pointer-events: none;
     z-index: 0;
+    opacity: 0.42;
+    pointer-events: none;
+}
+
+.ph-scene-canvas canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+}
+
+.ph-scene-fade {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(21, 22, 23, 0.12), rgba(21, 22, 23, 0.76) 46%, rgba(21, 22, 23, 0.98) 82%);
 }
 
 /* ---------- Top Navbar ---------- */
@@ -59,11 +72,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 36px;
-    background: rgba(17, 17, 19, 0.88);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--ph-border);
+    padding: 18px clamp(20px, 4vw, 64px);
+    background: rgba(21, 22, 23, 0.78);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(242, 238, 231, 0.13);
+    box-shadow: none;
 }
 
 .ph-topbar-left {
@@ -81,8 +95,8 @@
 }
 
 .ph-sabari-emblem {
-    height: 42px;
-    width: 40px;
+    height: 48px;
+    width: 46px;
     filter: drop-shadow(0 2px 10px rgba(212, 165, 116, 0.3));
     flex-shrink: 0;
 }
@@ -94,24 +108,23 @@
 }
 
 .ph-brand-name {
-    font-size: 22px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 23px;
     font-weight: 800;
-    letter-spacing: 4.5px;
-    color: #f5e6d3;
-    background: linear-gradient(135deg, #faf2e6 0%, #e5c39c 50%, #ba8b56 100%);
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    letter-spacing: 6px;
+    color: #f6f2eb;
+    background: none;
+    -webkit-text-fill-color: initial;
     line-height: 1;
 }
 
 .ph-brand-sub {
-    font-family: var(--ph-font-mono);
+    font-family: 'Outfit', sans-serif;
     font-size: 9px;
     font-weight: 600;
-    letter-spacing: 1.8px;
-    color: #e5c39c;
-    opacity: 0.85;
+    letter-spacing: 1.6px;
+    color: #b9b5ac;
+    opacity: 1;
     margin-top: 3px;
     text-transform: uppercase;
 }
@@ -255,7 +268,7 @@
 /* ---------- Bento Container ---------- */
 .ph-bento-container {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     max-width: 1360px;
     margin: 0 auto;
     padding: 32px 36px 64px;
@@ -890,7 +903,7 @@
 
 @media (max-width: 768px) {
     .ph-topbar {
-        padding: 12px 20px;
+        padding: 16px 18px;
     }
 
     .ph-bento-container {
