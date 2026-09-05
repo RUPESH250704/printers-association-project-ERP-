@@ -253,15 +253,30 @@ function Dashboard() {
             {/* ===== Top Navbar ===== */}
             <header className="ph-topbar">
                 <div className="ph-topbar-left">
-                    <div className="ph-brand-wrap" onClick={() => navigate('/dashboard')} title="PrintHub ERP">
-                        <div className="ph-cmyk-mark">
-                            <span className="cmyk-dot cyan" />
-                            <span className="cmyk-dot magenta" />
-                            <span className="cmyk-dot yellow" />
-                            <span className="cmyk-dot key" />
-                        </div>
+                    <div className="ph-brand-wrap" onClick={() => navigate('/dashboard')} title="Sabari ERP">
+                        <svg className="ph-sabari-emblem" viewBox="0 0 50 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="phSabariGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stopColor="#faf2e6" />
+                                    <stop offset="40%" stopColor="#e5c39c" />
+                                    <stop offset="100%" stopColor="#ba8b56" />
+                                </linearGradient>
+                                <linearGradient id="phSabariDarkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stopColor="#ad7d49" />
+                                    <stop offset="100%" stopColor="#57381b" />
+                                </linearGradient>
+                            </defs>
+                            <path d="M25 4 L45 16 V38 L25 50 L5 38 V16 Z" stroke="url(#phSabariGoldGrad)" strokeWidth="3.5" strokeLinejoin="round" fill="none" />
+                            <path d="M34 15 C34 15 16 15 16 23 C16 31 34 29 34 37 C34 43 16 43 16 43" stroke="url(#phSabariGoldGrad)" strokeWidth="4" strokeLinecap="round" fill="none" />
+                            <rect x="33" y="19" width="2" height="4" rx="0.5" fill="url(#phSabariGoldGrad)" />
+                            <rect x="37" y="16" width="2" height="7" rx="0.5" fill="url(#phSabariGoldGrad)" />
+                            <rect x="41" y="13" width="2" height="10" rx="0.5" fill="url(#phSabariGoldGrad)" />
+                            <path d="M16 38 L25 43 L34 38 L25 33 Z" fill="url(#phSabariGoldGrad)" opacity="0.9" />
+                            <path d="M16 38 L25 43 V48 L16 43 Z" fill="url(#phSabariDarkGrad)" />
+                            <path d="M25 43 L34 38 V43 L25 48 Z" fill="url(#phSabariGoldGrad)" />
+                        </svg>
                         <div className="ph-brand-text">
-                            <span className="ph-brand-name">PRINTHUB</span>
+                            <span className="ph-brand-name">SABARI</span>
                             <span className="ph-brand-sub">CONTROL ROOM • ERP</span>
                         </div>
                     </div>

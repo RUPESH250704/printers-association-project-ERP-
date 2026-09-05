@@ -5,6 +5,7 @@ import useScrollReveal from './useScrollReveal';
 import ThreeDPhotoCarousel from '@/components/ui/3d-carousel';
 import CAROUSEL_CARDS from '@/assets/cards';
 import WarpText from './WarpText';
+import { addStockRecord } from '../services/stockHistoryStore';
 import './WeddingCards.css';
 
 /* ---- Sample seed data ---- */
@@ -101,7 +102,7 @@ function WeddingCards() {
 
     const handleServicesClick = () => {
         setProfileDropdownOpen(false);
-        showToast('Services option selected');
+        navigate('/services');
     };
 
     const handleSettingsClick = () => {
@@ -250,6 +251,16 @@ function WeddingCards() {
             : (parseInt(form.stock, 10) || 0);
 
             if (editingCardId) {
+                if (hasAddStock && addedUnits > 0) {
+                    addStockRecord({
+                        cardId: editingCardId,
+                        cardTitle: form.title.trim(),
+                        category: form.category.trim() || 'General',
+                        quantity: addedUnits,
+                        unitPrice: parseFloat(form.price) || 0,
+                        notes: 'Restocked from Wedding Cards inventory',
+                    });
+                }
                 setCards((prev) =>
                     prev.map((c) =>
                     c.id === editingCardId
@@ -276,7 +287,17 @@ function WeddingCards() {
                 stock: finalStock,
                 image: imagePreview,
             };
-                setCards((prev) => [newCard, ...prev]);
+            if (finalStock > 0) {
+                addStockRecord({
+                    cardId: newCard.id,
+                    cardTitle: newCard.title,
+                    category: newCard.category || 'General',
+                    quantity: finalStock,
+                    unitPrice: newCard.price,
+                    notes: 'Initial card creation stock',
+                });
+            }
+            setCards((prev) => [newCard, ...prev]);
             showToast('New card added successfully!');
         }
 

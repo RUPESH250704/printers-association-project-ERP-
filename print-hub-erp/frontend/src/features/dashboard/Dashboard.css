@@ -75,55 +75,45 @@
 .ph-brand-wrap {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     cursor: pointer;
     user-select: none;
 }
 
-/* CMYK Registration Mark */
-.ph-cmyk-mark {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2.5px;
-    width: 22px;
-    height: 22px;
-    padding: 2px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+.ph-sabari-emblem {
+    height: 42px;
+    width: 40px;
+    filter: drop-shadow(0 2px 10px rgba(212, 165, 116, 0.3));
+    flex-shrink: 0;
 }
-
-.cmyk-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-}
-
-.cmyk-dot.cyan { background-color: #00e5ff; box-shadow: 0 0 6px rgba(0, 229, 255, 0.6); }
-.cmyk-dot.magenta { background-color: #ff007f; box-shadow: 0 0 6px rgba(255, 0, 127, 0.6); }
-.cmyk-dot.yellow { background-color: #ffea00; box-shadow: 0 0 6px rgba(255, 234, 0, 0.6); }
-.cmyk-dot.key { background-color: #ffffff; }
 
 .ph-brand-text {
     display: flex;
     flex-direction: column;
+    justify-content: center;
 }
 
 .ph-brand-name {
-    font-size: 18px;
+    font-size: 22px;
     font-weight: 800;
-    letter-spacing: 3px;
-    color: var(--ph-text-primary);
+    letter-spacing: 4.5px;
+    color: #f5e6d3;
+    background: linear-gradient(135deg, #faf2e6 0%, #e5c39c 50%, #ba8b56 100%);
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
     line-height: 1;
 }
 
 .ph-brand-sub {
     font-family: var(--ph-font-mono);
     font-size: 9px;
-    font-weight: 500;
-    letter-spacing: 1.5px;
-    color: var(--ph-press-gold);
+    font-weight: 600;
+    letter-spacing: 1.8px;
+    color: #e5c39c;
+    opacity: 0.85;
     margin-top: 3px;
+    text-transform: uppercase;
 }
 
 .ph-topbar-right {

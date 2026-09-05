@@ -322,9 +322,9 @@ function ThreeDPhotoCarousel({
       <div
         style={{
           position: "relative",
-          height: `${height + 40}px`,
-          paddingTop: "20px",
-          paddingBottom: "20px",
+          height: `${height + 120}px`,
+          paddingTop: "60px",
+          paddingBottom: "60px",
           width: "100%",
           maxWidth: "680px",
           margin: "0 auto",
