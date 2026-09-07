@@ -1,0 +1,524 @@
+/* =========================================================
+   PRINTHUB ERP — ORDERS
+   Design Direction: matches Wedding Cards / Services dark
+   ceremony theme — same ink page, gold/terracotta accents.
+   ========================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
+
+:root {
+    --ord-ink: #151617;
+    --ord-ink-soft: #1d1e1e;
+    --ord-cream: #f2eee7;
+    --ord-cream-soft: #f6f2eb;
+    --ord-muted: #aaa9a4;
+    --ord-muted-2: #797975;
+    --ord-border: rgba(242, 238, 231, 0.13);
+    --ord-border-strong: rgba(242, 238, 231, 0.2);
+    --ord-card-bg: rgba(30, 24, 18, 0.88);
+    --ord-card-border: rgba(212, 165, 116, 0.16);
+    --ord-gold: #d4a574;
+    --ord-gold-deep: #b8834f;
+    --ord-terracotta: #bf674d;
+    --ord-terracotta-deep: #974b39;
+    --ord-green: #8fcf95;
+    --ord-amber: #ecd5ae;
+    --ord-red: #e19282;
+    --ord-font: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ---------- Page Shell + Ceremony Scene Backdrop ---------- */
+.ord-page {
+    position: relative;
+    isolation: isolate;
+    overflow-x: hidden;
+    min-height: 100dvh;
+    background-color: var(--ord-ink);
+    background-image: radial-gradient(circle at 70% 8%, rgba(191, 103, 77, 0.15), transparent 32%),
+        linear-gradient(180deg, #151617 0%, #1d1e1e 48%, #151617 100%);
+    color: var(--ord-cream);
+    font-family: var(--ord-font);
+}
+
+.ord-scene-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    opacity: 0.42;
+    pointer-events: none;
+}
+
+.ord-scene-canvas canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+}
+
+.ord-scene-fade {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(21, 22, 23, 0.12), rgba(21, 22, 23, 0.76) 46%, rgba(21, 22, 23, 0.98) 82%);
+}
+
+/* ---------- Toast ---------- */
+.ord-toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 2000;
+    background: var(--ord-ink);
+    border: 1px solid rgba(191, 103, 77, 0.6);
+    color: var(--ord-cream-soft);
+    padding: 14px 24px;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 500;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    animation: ordToastUp 0.35s ease;
+}
+
+@keyframes ordToastUp {
+    from { transform: translateY(20px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+}
+
+/* ---------- Top Navbar ---------- */
+.ord-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px clamp(20px, 4vw, 64px);
+    border-bottom: 1px solid var(--ord-border);
+    background: rgba(21, 22, 23, 0.78);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+
+.ord-topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.ord-sabari-emblem {
+    height: 44px;
+    width: 42px;
+    filter: grayscale(0.15) saturate(0.85) drop-shadow(0 2px 10px rgba(212, 165, 116, 0.3));
+    flex-shrink: 0;
+}
+
+.ord-brand-text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.ord-brand-title {
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: 6px;
+    color: var(--ord-cream-soft);
+    line-height: 1;
+}
+
+.ord-brand-tagline {
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 1.6px;
+    color: #b9b5ac;
+    margin-top: 4px;
+    text-transform: uppercase;
+}
+
+.ord-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.ord-nav-link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 18px;
+    border-radius: 3px;
+    border: 1.5px solid #625f58;
+    background: transparent;
+    color: var(--ord-cream-soft);
+    font-family: var(--ord-font);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.ord-nav-link-btn:hover {
+    background: #343431;
+    border-color: #89857b;
+}
+
+.ord-nav-link-btn svg {
+    width: 16px;
+    height: 16px;
+    stroke: var(--ord-gold);
+}
+
+/* Profile */
+.ord-profile-container {
+    position: relative;
+    z-index: 1001;
+}
+
+.ord-btn-profile-circle {
+    width: 42px;
+    height: 42px;
+    border-radius: 3px;
+    border: 1.5px solid #625f58;
+    background: transparent;
+    color: var(--ord-cream-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.ord-btn-profile-circle:hover {
+    border-color: #aaa59a;
+    background: #343431;
+}
+
+.ord-profile-dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 220px;
+    background: var(--ord-cream);
+    border-radius: 16px;
+    padding: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    z-index: 1002;
+    animation: ordDropdownFadeIn 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes ordDropdownFadeIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.ord-dropdown-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #3b2517;
+    font-family: var(--ord-font);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.ord-dropdown-item:hover,
+.ord-dropdown-item.active {
+    background: #faf6f1;
+    color: #5a3a28;
+}
+
+.ord-dropdown-item svg {
+    width: 17px;
+    height: 17px;
+    stroke: #8c7160;
+}
+
+.ord-dropdown-item:hover svg,
+.ord-dropdown-item.active svg {
+    stroke: var(--ord-terracotta);
+}
+
+/* ---------- Body Shell ---------- */
+.ord-body {
+    position: relative;
+    z-index: 2;
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: clamp(40px, 6vw, 72px) clamp(20px, 5vw, 64px) 80px;
+}
+
+.ord-hero-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+    flex-wrap: wrap;
+    margin-bottom: 32px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--ord-border);
+}
+
+.ord-hero-title {
+    font-size: clamp(28px, 3.4vw, 38px);
+    font-weight: 600;
+    letter-spacing: -1px;
+    margin: 0 0 10px;
+    color: var(--ord-cream-soft);
+}
+
+.ord-hero-subtitle {
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--ord-muted);
+    margin: 0;
+    max-width: 58ch;
+}
+
+.ord-tab-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ord-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 17px;
+    border-radius: 20px;
+    border: 1px solid var(--ord-border-strong);
+    background: rgba(242, 238, 231, 0.05);
+    color: #d0cdc6;
+    font-family: var(--ord-font);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    white-space: nowrap;
+}
+
+.ord-tab-btn svg { width: 15px; height: 15px; }
+
+.ord-tab-btn:hover {
+    background: rgba(242, 238, 231, 0.1);
+}
+
+.ord-tab-btn.active {
+    background: var(--ord-cream);
+    border-color: var(--ord-cream);
+    color: var(--ord-ink);
+}
+
+/* ---------- KPI cards ---------- */
+.ord-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.ord-kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--ord-card-bg);
+    border: 1px solid var(--ord-card-border);
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.ord-kpi-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--ord-muted-2);
+}
+
+.ord-kpi-value {
+    font-size: 27px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: var(--ord-cream-soft);
+}
+
+.ord-kpi-sub {
+    font-size: 11.5px;
+    color: var(--ord-muted-2);
+}
+
+/* ---------- Table section ---------- */
+.ord-table-section {
+    background: var(--ord-card-bg);
+    border: 1px solid var(--ord-card-border);
+    border-radius: 20px;
+    padding: 22px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+}
+
+.ord-table-responsive {
+    overflow-x: auto;
+    border-radius: 14px;
+    border: 1px solid var(--ord-border);
+}
+
+.ord-data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    min-width: 920px;
+}
+
+.ord-data-table thead th {
+    text-align: left;
+    padding: 13px 16px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--ord-muted-2);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--ord-border);
+    white-space: nowrap;
+}
+
+.ord-data-table tbody td {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--ord-border);
+    color: var(--ord-cream-soft);
+    vertical-align: middle;
+}
+
+.ord-data-table tbody tr:last-child td { border-bottom: none; }
+.ord-data-table tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
+
+.ord-mono-cell {
+    font-family: 'IBM Plex Mono', 'SF Mono', Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--ord-muted);
+}
+
+.ord-advance-cell {
+    color: var(--ord-green) !important;
+}
+
+.ord-remaining-cell {
+    color: var(--ord-red) !important;
+    font-weight: 600;
+}
+
+.ord-empty-cell {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--ord-muted-2);
+}
+
+.ord-color-badge {
+    display: inline-block;
+    padding: 3px 11px;
+    border-radius: 20px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    background: rgba(212, 165, 116, 0.1);
+    border: 1px solid rgba(212, 165, 116, 0.25);
+    color: var(--ord-amber);
+}
+
+.ord-color-badge.multi {
+    background: rgba(191, 103, 77, 0.12);
+    border: 1px solid rgba(191, 103, 77, 0.3);
+    color: #e19282;
+}
+
+.ord-status-select {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1.5px solid rgba(242, 238, 231, 0.15);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--ord-cream-soft);
+    font-family: var(--ord-font);
+    font-size: 12.5px;
+    font-weight: 500;
+    outline: none;
+    cursor: pointer;
+    min-width: 150px;
+}
+
+.ord-status-select:focus {
+    border-color: var(--ord-gold);
+    box-shadow: 0 0 0 3px rgba(212, 165, 116, 0.15);
+}
+
+.ord-status-select option {
+    background: var(--ord-ink-soft);
+    color: var(--ord-cream);
+}
+
+.ord-status-badge-complete {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: rgba(143, 207, 149, 0.12);
+    border: 1px solid rgba(143, 207, 149, 0.3);
+    color: var(--ord-green);
+    white-space: nowrap;
+}
+
+.ord-btn-confirm {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: none;
+    background: linear-gradient(135deg, #4ade80 0%, #22c55e 100%);
+    color: #0c2b16;
+    font-family: var(--ord-font);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+    box-shadow: 0 4px 14px rgba(74, 222, 128, 0.35);
+}
+
+.ord-btn-confirm:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 20px rgba(74, 222, 128, 0.5);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+    .ord-body { padding-left: 24px; padding-right: 24px; }
+}
+
+@media (max-width: 768px) {
+    .ord-topbar { padding: 16px 18px; }
+    .ord-nav-link-btn span { display: none; }
+    .ord-body { padding: 32px 16px 56px; }
+    .ord-hero-header { flex-direction: column; align-items: stretch; }
+    .ord-tab-bar { overflow-x: auto; padding-bottom: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ord-tab-btn,
+    .ord-nav-link-btn,
+    .ord-btn-confirm,
+    .ord-toast {
+        transition: none !important;
+        animation: none !important;
+    }
+}

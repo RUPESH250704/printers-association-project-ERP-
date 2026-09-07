@@ -6,6 +6,7 @@ import ThreeDPhotoCarousel from '@/components/ui/3d-carousel';
 import CAROUSEL_CARDS from '@/assets/cards';
 import WarpText from './WarpText';
 import { addStockRecord } from '../services/stockHistoryStore';
+import { addOrder } from '../orders/ordersStore';
 import './WeddingCards.css';
 
 /* ---- Sample seed data ---- */
@@ -110,6 +111,11 @@ function WeddingCards() {
         navigate('/services');
     };
 
+    const handleOrdersClick = () => {
+        setProfileDropdownOpen(false);
+        navigate('/orders');
+    };
+
     const handleSettingsClick = () => {
         setProfileDropdownOpen(false);
         showToast('Settings option selected');
@@ -138,6 +144,8 @@ function WeddingCards() {
     const [orderForm, setOrderForm] = useState({
         quantity: 1,
         price: '',
+        colorType: 'single',
+        advanceAmount: '',
         dateOrdered: getTodayDate(),
         expectedDeliveryDate: '',
         description: '',
@@ -320,6 +328,8 @@ function WeddingCards() {
         setOrderForm({
             quantity: 1,
             price: card.price ? card.price : '',
+            colorType: 'single',
+            advanceAmount: '',
             dateOrdered: getTodayDate(),
             expectedDeliveryDate: '',
             description: '',
@@ -344,9 +354,33 @@ function WeddingCards() {
         }
     };
 
+    // Auto-calculated totals for the order form (re-derived on every render)
+    const orderQuantityNum = parseInt(orderForm.quantity, 10) || 0;
+    const orderPriceNum = parseFloat(orderForm.price) || 0;
+    const orderAdvanceNum = parseFloat(orderForm.advanceAmount) || 0;
+    const orderTotalAmount = orderQuantityNum * orderPriceNum;
+    const orderRemainingAmount = Math.max(0, orderTotalAmount - orderAdvanceNum);
+
     const handleOrderSubmit = (e) => {
         e.preventDefault();
-        showToast(`Order placed successfully for "${orderingCard?.title}"!`);
+
+        addOrder({
+            cardId: orderingCard?.id,
+            cardTitle: orderingCard?.title,
+            cardImage: orderingCard?.image,
+            quantity: orderQuantityNum,
+            colorType: orderForm.colorType,
+            agreedPrice: orderPriceNum,
+            totalAmount: orderTotalAmount,
+            advanceAmount: orderAdvanceNum,
+            remainingAmount: orderRemainingAmount,
+            dateOrdered: orderForm.dateOrdered,
+            expectedDeliveryDate: orderForm.expectedDeliveryDate,
+            description: orderForm.description,
+            attachmentName: orderForm.attachmentName,
+        });
+
+        showToast(`Order placed successfully for "${orderingCard?.title}"! Track it from the Orders page.`);
         setOrderModalOpen(false);
         setOrderingCard(null);
     };
@@ -486,6 +520,15 @@ function WeddingCards() {
                                         <line x1="12" y1="22.08" x2="12" y2="12" />
                                     </svg>
                                     <span>Services</span>
+                                </button>
+                                <button className="wc-dropdown-item" onClick={handleOrdersClick}>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                                        <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                                        <line x1="9" y1="12" x2="15" y2="12" />
+                                        <line x1="9" y1="16" x2="13" y2="16" />
+                                    </svg>
+                                    <span>Orders</span>
                                 </button>
                                 <button className="wc-dropdown-item" onClick={handleSettingsClick}>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -937,7 +980,7 @@ function WeddingCards() {
                                     />
                                 </div>
                                 <div className="wc-field">
-                                    <label>Agreed Price (₹)</label>
+                                    <label>Agreed Price (₹ / unit)</label>
                                     <input
                                         type="number"
                                         name="price"
@@ -947,6 +990,57 @@ function WeddingCards() {
                                         value={orderForm.price}
                                         onChange={handleOrderChange}
                                     />
+                                </div>
+                            </div>
+
+                            {/* Color Type & Auto-Calculated Total Amount */}
+                            <div className="wc-field-row">
+                                <div className="wc-field">
+                                    <label>Print Color Type</label>
+                                    <select
+                                        name="colorType"
+                                        value={orderForm.colorType}
+                                        onChange={handleOrderChange}
+                                    >
+                                        <option value="single">Single Color</option>
+                                        <option value="multi">Multi Color</option>
+                                    </select>
+                                </div>
+                                <div className="wc-field">
+                                    <label>Total Amount (₹)</label>
+                                    <input
+                                        type="text"
+                                        readOnly
+                                        value={`₹${orderTotalAmount.toLocaleString('en-IN')}`}
+                                        style={{ opacity: 0.85, cursor: 'not-allowed' }}
+                                    />
+                                    <span className="wc-field-hint">Quantity × Agreed Price</span>
+                                </div>
+                            </div>
+
+                            {/* Advance Amount & Auto-Calculated Remaining Amount */}
+                            <div className="wc-field-row">
+                                <div className="wc-field">
+                                    <label>Enter Advance (₹)</label>
+                                    <input
+                                        type="number"
+                                        name="advanceAmount"
+                                        placeholder="e.g. 500"
+                                        min="0"
+                                        step="0.01"
+                                        value={orderForm.advanceAmount}
+                                        onChange={handleOrderChange}
+                                    />
+                                </div>
+                                <div className="wc-field">
+                                    <label>Remaining Amount (₹)</label>
+                                    <input
+                                        type="text"
+                                        readOnly
+                                        value={`₹${orderRemainingAmount.toLocaleString('en-IN')}`}
+                                        style={{ opacity: 0.85, cursor: 'not-allowed' }}
+                                    />
+                                    <span className="wc-field-hint">Total − Advance</span>
                                 </div>
                             </div>
 
@@ -1028,5 +1122,3 @@ function WeddingCards() {
 }
 
 export default WeddingCards;
-
-

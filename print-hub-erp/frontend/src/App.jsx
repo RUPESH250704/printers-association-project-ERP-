@@ -6,6 +6,7 @@ const Login = lazy(() => import('./features/auth/Login'));
 const WeddingCards = lazy(() => import('./features/wedding-cards/WeddingCards'));
 const Dashboard = lazy(() => import('./features/dashboard/Dashboard'));
 const Services = lazy(() => import('./features/services/Services'));
+const Orders = lazy(() => import('./features/orders/Orders'));
 
 function App() {
     return (
@@ -36,6 +37,7 @@ function App() {
                         <Route path="/wedding-cards" element={<WeddingCards />} />
                         <Route path="/dashboard" element={<Dashboard />} />
                         <Route path="/services" element={<Services />} />
+                        <Route path="/orders" element={<Orders />} />
                         <Route path="*" element={<Navigate to="/login" replace />} />
                     </Routes>
                 </Suspense>
