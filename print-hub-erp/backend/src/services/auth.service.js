@@ -1,27 +1,5 @@
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
-import prisma from '../lib/prisma.js';
-
-export const authService = {
-    register: async (email, password, name) => {
-        const hashedPassword = await bcrypt.hash(password, 10);
-        return prisma.user.create({
-            data: { email, password: hashedPassword, name },
-        });
-    },
-
-    login: async (email, password) => {
-        const user = await prisma.user.findUnique({ where: { email } });
-        if (!user) throw new Error('Invalid email or password');
-
-        const isValid = await bcrypt.compare(password, user.password);
-        if (!isValid) throw new Error('Invalid email or password');
-
-        const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, env.JWT_SECRET, {
-            expiresIn: env.JWT_EXPIRES_IN,
-        });
-
-        return { token, user: { id: user.id, email: user.email, name: user.name, role: user.role } };
-    },
-};
+import bcrypt from 'bcryptjs'; import jwt from 'jsonwebtoken'; import { env } from '../config/env.js'; import prisma from '../lib/prisma.js'; import { AppError, UnauthorizedError } from '../utils/errors.js';
+const safeUser = ({ id, email, name, role }) => ({ id, email, name, role });
+const access = (user) => jwt.sign({ id: user.id, email: user.email, role: user.role }, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN, algorithm: 'HS256' });
+const refresh = (user) => jwt.sign({ id: user.id }, env.JWT_REFRESH_SECRET, { expiresIn: env.JWT_REFRESH_EXPIRES_IN, algorithm: 'HS256' });
+export const authService = { createUser: async (email, password, name, role = 'USER') => { const exists = await prisma.user.findUnique({ where: { email } }); if (exists) throw new AppError('Email already registered', 409, 'CONFLICT'); return safeUser(await prisma.user.create({ data: { email, password: await bcrypt.hash(password, 12), name, role } })); }, register: async (email, password, name) => { const exists = await prisma.user.findUnique({ where: { email } }); if (exists) throw new AppError('Email already registered', 409, 'CONFLICT'); return prisma.user.create({ data: { email, password: await bcrypt.hash(password, 12), name } }); }, login: async (email, password) => { const user = await prisma.user.findUnique({ where: { email } }); if (!user || !(await bcrypt.compare(password, user.password))) throw new UnauthorizedError('Invalid email or password'); return { token: access(user), refreshToken: refresh(user), user: safeUser(user) }; }, refresh: async (token) => { if (!token) throw new UnauthorizedError('Refresh token required'); const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET); const user = await prisma.user.findUnique({ where: { id: decoded.id } }); if (!user) throw new UnauthorizedError(); return { token: access(user), user: safeUser(user) }; }, changePassword: async (id, currentPassword, newPassword) => { const user = await prisma.user.findUnique({ where: { id } }); if (!user || !(await bcrypt.compare(currentPassword, user.password))) throw new UnauthorizedError('Current password is incorrect'); await prisma.user.update({ where: { id }, data: { password: await bcrypt.hash(newPassword, 12) } }); }, me: async (id) => safeUser(await prisma.user.findUniqueOrThrow({ where: { id } })) };

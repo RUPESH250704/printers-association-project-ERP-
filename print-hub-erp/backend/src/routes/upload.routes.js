@@ -1,11 +1,2 @@
-import { Router } from 'express';
-import { uploadController } from '../controllers/upload.controller.js';
-import { authMiddleware } from '../middleware/auth.middleware.js';
-
-const router = Router();
-
-router.use(authMiddleware);
-
-router.post('/', uploadController.uploadFile);
-
-export default router;
+import { Router } from 'express'; import multer from 'multer'; import { uploadController } from '../controllers/upload.controller.js'; import { authMiddleware, requireRole } from '../middleware/auth.middleware.js'; import { ValidationError } from '../utils/errors.js';
+const router=Router(),upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype))});router.use(authMiddleware);router.post('/image',requireRole('ADMIN','USER'),upload.single('image'),uploadController.uploadFile);router.delete('/image/:key(*)',requireRole('ADMIN','USER'),uploadController.deleteImage);router.use((e,req,res,next)=>e instanceof multer.MulterError?next(new ValidationError(e.message)):next(e));export default router;

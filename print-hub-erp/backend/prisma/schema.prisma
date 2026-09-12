@@ -1,59 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-generator client {
-  provider = "prisma-client-js"
+enum Role {
+  ADMIN
+  USER
+}
+
+enum OrderStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
 }
 
 model User {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  password  String
-  name      String?
-  role      String   @default("USER")
+  id Int @id @default(autoincrement())
+  email String @unique
+  password String
+  name String?
+  role Role @default(USER)
+  settings Settings?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
-
+model Settings {
+  id Int @id @default(autoincrement())
+  userId Int @unique
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
 model Customer {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String?
-  phone     String?
-  address   String?
-  company   String?
+  id Int @id @default(autoincrement())
+  name String
+  email String?
+  phone String?
+  address String?
+  company String?
+  orders Order[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
-
-model Product {
-  id          Int      @id @default(autoincrement())
-  name        String
-  description String?
-  price       Float
-  sku         String   @unique
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-}
-
-model Supplier {
-  id        Int      @id @default(autoincrement())
-  name      String
-  contact   String?
-  phone     String?
-  email     String?
-  address   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
 model Order {
-  id        Int      @id @default(autoincrement())
-  orderNo   String   @unique
-  status    String   @default("PENDING")
-  total     Float
+  id Int @id @default(autoincrement())
+  orderNo String @unique
+  status OrderStatus @default(PENDING)
+  total Float @default(0)
+  customerId Int?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items OrderItem[]
+  notes String?
+  dueDate DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([customerId])
+  @@index([status])
+}
+model OrderItem {
+  id Int @id @default(autoincrement())
+  orderId Int
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  description String
+  quantity Int
+  unitPrice Float
+  total Float
+}
+model Service {
+  id Int @id @default(autoincrement())
+  name String
+  category String?
+  description String?
+  basePrice Float?
+  imageUrl String?
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+model StockHistory {
+  id Int @id @default(autoincrement())
+  itemName String
+  quantity Int
+  type String
+  notes String?
+  createdAt DateTime @default(now())
+}
+model WeddingCard {
+  id Int @id @default(autoincrement())
+  title String
+  description String?
+  imageUrl String?
+  priceFrom Float?
+  category String?
+  isActive Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

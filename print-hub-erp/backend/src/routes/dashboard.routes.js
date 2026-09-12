@@ -1,0 +1,1 @@
+import { Router } from 'express'; import { authMiddleware } from '../middleware/auth.middleware.js'; import { dashboardService } from '../services/dashboard.service.js'; const router=Router();router.get('/stats',authMiddleware,async(req,res,next)=>{try{res.json(await dashboardService.stats())}catch(e){next(e)}});export default router;

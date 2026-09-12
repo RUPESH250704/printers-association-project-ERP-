@@ -1,8 +1,2 @@
-export const uploadService = {
-    handleUpload: async (file) => {
-        return {
-            fileName: file.name,
-            url: `/uploads/${file.name}`,
-        };
-    },
-};
+import crypto from 'crypto'; import { supabase } from '../config/supabase.js'; import { env } from '../config/env.js'; import { AppError } from '../utils/errors.js';
+export const uploadService={ handleUpload:async(file)=>{const ext=file.originalname.split('.').pop();const key=`images/${Date.now()}-${crypto.randomUUID()}.${ext}`;const{error}=await supabase.storage.from(env.SUPABASE_BUCKET).upload(key,file.buffer,{contentType:file.mimetype,upsert:false});if(error)throw new AppError(error.message,503,'STORAGE_UNAVAILABLE');const{data}=supabase.storage.from(env.SUPABASE_BUCKET).getPublicUrl(key);return{key,url:data.publicUrl};}, deleteImage:async(key)=>{const{error}=await supabase.storage.from(env.SUPABASE_BUCKET).remove([key]);if(error)throw new AppError(error.message,503,'STORAGE_UNAVAILABLE');} };

@@ -1,15 +1,1 @@
-import { Router } from 'express';
-import { orderController } from '../controllers/order.controller.js';
-import { authMiddleware } from '../middleware/auth.middleware.js';
-
-const router = Router();
-
-router.use(authMiddleware);
-
-router.post('/', orderController.create);
-router.get('/:id', orderController.getById);
-router.get('/', orderController.getAll);
-router.put('/:id', orderController.update);
-router.delete('/:id', orderController.delete);
-
-export default router;
+import { Router } from 'express'; import { z } from 'zod'; import { orderController } from '../controllers/order.controller.js'; import { authMiddleware,requireRole } from '../middleware/auth.middleware.js'; import { validate } from '../middleware/validation.middleware.js';const router=Router(),item=z.object({description:z.string().min(1),quantity:z.number().int().positive(),unitPrice:z.number().nonnegative()}),schema=z.object({orderNo:z.string().min(1),status:z.enum(['PENDING','IN_PROGRESS','COMPLETED','CANCELLED']).optional(),customerId:z.number().int().positive().nullable().optional(),notes:z.string().optional(),dueDate:z.coerce.date().optional(),items:z.array(item).optional()});router.use(authMiddleware);router.get('/',orderController.getAll);router.get('/:id',orderController.getById);router.post('/',requireRole('ADMIN','STAFF'),validate(schema),orderController.create);router.put('/:id',requireRole('ADMIN','STAFF'),validate(schema.partial()),orderController.update);router.delete('/:id',requireRole('ADMIN'),orderController.delete);export default router;

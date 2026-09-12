@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { authService } from '../../services/auth.service';
 import './Login.css';
 
 function Login() {
@@ -7,37 +8,30 @@ function Login() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPass, setShowPass] = useState(false);
-
-    // Validation error flags
     const [emailError, setEmailError] = useState(false);
     const [passwordError, setPasswordError] = useState(false);
+    const [loginError, setLoginError] = useState('');
+    const [submitting, setSubmitting] = useState(false);
 
-    const validateEmail = (emailVal) => {
-        // Lightweight, robust email presence check — covers common valid addresses without overfitting
-        const regex = /\S+@\S+\.\S+/;
-        return regex.test(emailVal.trim());
-    };
+    const validateEmail = (emailVal) => /\S+@\S+\.\S+/.test(emailVal.trim());
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         let valid = true;
 
-        if (!validateEmail(email)) {
-            setEmailError(true);
-            valid = false;
-        } else {
-            setEmailError(false);
-        }
+        if (!validateEmail(email)) { setEmailError(true); valid = false; } else { setEmailError(false); }
+        if (password.trim() === '') { setPasswordError(true); valid = false; } else { setPasswordError(false); }
+        if (!valid) return;
 
-        if (password.trim() === '') {
-            setPasswordError(true);
-            valid = false;
-        } else {
-            setPasswordError(false);
-        }
-
-        if (valid) {
-            navigate('/dashboard');
+        setSubmitting(true);
+        setLoginError('');
+        try {
+            await authService.login({ email: email.trim(), password });
+            navigate('/wedding-cards');
+        } catch (err) {
+            setLoginError(err?.message || 'Invalid email or password.');
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -111,18 +105,23 @@ function Login() {
                         {/* Actions button */}
                         <div className="container-login-form-btn">
                             <div className="wrap-login-form-btn">
-                                <button className="login-form-btn" type="submit">
-                                    Login
+                                <button className="login-form-btn" type="submit" disabled={submitting}>
+                                    {submitting ? 'Signing in…' : 'Login'}
                                 </button>
                             </div>
                         </div>
 
+                        {loginError && (
+                            <div style={{ textAlign: 'center', color: '#e19282', fontSize: '13px', marginTop: '8px' }}>
+                                {loginError}
+                            </div>
+                        )}
+
                         {/* Links redirections */}
                         <div className="text-center">
                             <span className="txt1">
-                                Don't have an account?
+                                Contact your administrator to get an account.
                             </span>
-                            <a className="txt2" href="#"> Sign Up </a>
                         </div>
                     </form>
                 </div>

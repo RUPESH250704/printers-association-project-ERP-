@@ -1,12 +1,2 @@
-export const errorMiddleware = (err, req, res, next) => {
-    console.error(err.stack);
-    const status = err.status || 500;
-    const message = err.message || 'Internal Server Error';
-
-    res.status(status).json({
-        error: {
-            status,
-            message,
-        },
-    });
-};
+import { Prisma } from '@prisma/client';
+export const errorMiddleware = (err, req, res, next) => { let status = err.statusCode || err.status || 500; let message = err.message || 'Internal Server Error'; let code = err.code || 'INTERNAL_ERROR'; if (err instanceof Prisma.PrismaClientKnownRequestError) { if (err.code === 'P2002') { status = 409; message = 'A record with this value already exists'; code = 'CONFLICT'; } if (err.code === 'P2025') { status = 404; message = 'Resource not found'; code = 'NOT_FOUND'; } } if (status >= 500 && process.env.NODE_ENV === 'production') message = 'Internal Server Error'; res.status(status).json({ error: { code, message, ...(err.details ? { details: err.details } : {}) } }); };

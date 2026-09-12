@@ -7,6 +7,7 @@ import CAROUSEL_CARDS from '@/assets/cards';
 import WarpText from './WarpText';
 import { addStockRecord } from '../services/stockHistoryStore';
 import { addOrder } from '../orders/ordersStore';
+import { verifyPin } from '../settings/settingsStore';
 import './WeddingCards.css';
 
 /* ---- Sample seed data ---- */
@@ -118,7 +119,7 @@ function WeddingCards() {
 
     const handleSettingsClick = () => {
         setProfileDropdownOpen(false);
-        showToast('Settings option selected');
+        navigate('/settings');
     };
 
     /* ---- Admin Modal & Form States ---- */
@@ -184,7 +185,7 @@ function WeddingCards() {
 
     const handlePinSubmit = (e) => {
         e.preventDefault();
-        if (pinInput === DEFAULT_PIN) {
+        if (verifyPin(pinInput)) {
             const nextMode = !isCustomerView;
             setIsCustomerView(nextMode);
             setPinModalOpen(false);
@@ -481,7 +482,7 @@ function WeddingCards() {
                     )}
 
                     {/* Profile Dropdown */}
-                    <div className="wc-profile-container" ref={profileRef}>
+                    {!isCustomerView && <div className="wc-profile-container" ref={profileRef}>
                         <button
                             className="wc-btn-profile-circle"
                             onClick={() => setProfileDropdownOpen((prev) => !prev)}
@@ -539,7 +540,7 @@ function WeddingCards() {
                                 </button>
                             </div>
                         )}
-                    </div>
+                    </div>}
                 </div>
             </header>
 

@@ -1,9 +1,3 @@
-import { Router } from 'express';
-import { authController } from '../controllers/auth.controller.js';
-
-const router = Router();
-
-router.post('/register', authController.register);
-router.post('/login', authController.login);
-
-export default router;
+import { Router } from 'express'; import { authController } from '../controllers/auth.controller.js'; import { authMiddleware, requireRole } from '../middleware/auth.middleware.js'; import { validate } from '../middleware/validation.middleware.js'; import { z } from 'zod';
+const router=Router(), credentials=z.object({email:z.string().email(),password:z.string().min(8)}), change=z.object({currentPassword:z.string().min(1),newPassword:z.string().min(8)}), newUser=z.object({email:z.string().email(),password:z.string().min(8),name:z.string().min(1),role:z.enum(['ADMIN','USER']).optional()});
+router.post('/register',validate(credentials),authController.register);router.post('/login',validate(credentials),authController.login);router.post('/refresh',authController.refresh);router.post('/logout',authController.logout);router.get('/me',authMiddleware,authController.me);router.put('/change-password',authMiddleware,validate(change),authController.changePassword);router.post('/users',authMiddleware,requireRole('ADMIN'),validate(newUser),authController.createUser);export default router;

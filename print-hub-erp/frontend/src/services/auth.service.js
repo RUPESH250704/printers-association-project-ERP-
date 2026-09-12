@@ -22,5 +22,13 @@ export const authService = {
 
     isAuthenticated: () => {
         return !!localStorage.getItem('token');
-    }
+    },
+
+    changePassword: async ({ currentPassword, newPassword }) => {
+        return api.put('/auth/change-password', { currentPassword, newPassword });
+    },
+
+    createUser: async ({ email, password, name, role }) => {
+        return api.post('/auth/users', { email, password, name, role });
+    },
 };

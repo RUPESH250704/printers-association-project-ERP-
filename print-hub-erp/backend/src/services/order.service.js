@@ -1,9 +1,4 @@
-import { orderRepository } from '../repositories/order.repository.js';
-
-export const orderService = {
-    createOrder: (data) => orderRepository.create(data),
-    getOrderById: (id) => orderRepository.findById(id),
-    getAllOrders: () => orderRepository.findAll(),
-    updateOrder: (id, data) => orderRepository.update(id, data),
-    deleteOrder: (id) => orderRepository.delete(id),
-};
+import prisma from '../lib/prisma.js'; import { orderRepository } from '../repositories/order.repository.js'; import { NotFoundError } from '../utils/errors.js'; import { pagination,paged } from '../utils/pagination.js';
+const itemData=(items=[])=>items.map(({description,quantity,unitPrice})=>({description,quantity,unitPrice,total:quantity*unitPrice}));
+const total=(items)=>itemData(items).reduce((sum,x)=>sum+x.total,0);
+export const orderService={createOrder:async(data)=>{const {items=[],...order}=data;return orderRepository.create({ ...order,total:total(items),items:{create:itemData(items)} });},getOrderById:async(id)=>{const order=await orderRepository.findById(id);if(!order)throw new NotFoundError('Order');return order;},getAllOrders:async(query={})=>{const pg=pagination(query);const where={...(query.status?{status:query.status}:{}),...(query.customerId?{customerId:Number(query.customerId)}:{}),...(query.from||query.to?{createdAt:{...(query.from?{gte:new Date(query.from)}:{}),...(query.to?{lte:new Date(query.to)}:{})}}:{}),...(query.search?{OR:[{orderNo:{contains:query.search,mode:'insensitive'}},{customer:{is:{name:{contains:query.search,mode:'insensitive'}}}}]}:{})};const[data,count]=await Promise.all([orderRepository.findMany({where,skip:pg.skip,take:pg.limit,orderBy:{createdAt:'desc'}}),orderRepository.count(where)]);return paged(data,count,pg);},updateOrder:async(id,data)=>{await orderService.getOrderById(id);const {items,...order}=data;return orderRepository.transaction(async tx=>{if(items!==undefined){await tx.orderItem.deleteMany({where:{orderId:id}});return tx.order.update({where:{id},data:{...order,total:total(items),items:{create:itemData(items)}},include:{customer:true,items:true}})}return tx.order.update({where:{id},data:order,include:{customer:true,items:true}});});},deleteOrder:async(id)=>{await orderService.getOrderById(id);return orderRepository.delete(id);}};

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
 import { getStockHistory, addStockRecord, getInkPurchases, logInkPurchase } from './stockHistoryStore';
+import { getOrders, getCompletedOrders } from '../orders/ordersStore';
 import './Services.css';
 
 /* ---- Offset Inks Catalog ---- */
@@ -228,6 +229,20 @@ export default function Services() {
     const refreshStockHistory = () => {
         setStockHistory(getStockHistory());
     };
+
+    const bestSellers = useMemo(() => {
+        const allOrders = [...getOrders(), ...getCompletedOrders()];
+        const tally = {};
+        allOrders.forEach((o) => {
+            if (!o.cardTitle) return;
+            if (!tally[o.cardTitle]) tally[o.cardTitle] = { title: o.cardTitle, count: 0, qty: 0 };
+            tally[o.cardTitle].count += 1;
+            tally[o.cardTitle].qty += o.quantity || 0;
+        });
+        return Object.values(tally)
+            .sort((a, b) => b.qty - a.qty || b.count - a.count)
+            .slice(0, 3);
+    }, []);
 
     useEffect(() => {
         refreshStockHistory();
@@ -557,7 +572,7 @@ export default function Services() {
                                 </button>
                                 <button
                                     className="svc-dropdown-item"
-                                    onClick={() => { setProfileOpen(false); showToast('Settings option selected'); }}
+                                    onClick={() => { setProfileOpen(false); navigate('/settings'); }}
                                 >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <circle cx="12" cy="12" r="3" />
@@ -785,15 +800,20 @@ export default function Services() {
                                 <span className="svc-kpi-sub">Unique invitation series replenished</span>
                             </div>
                             <div className="svc-kpi-card">
-                                <span className="svc-kpi-label">Latest Replenishment</span>
-                                <span className="svc-kpi-value" style={{ fontSize: '18px', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                                    {stockStats.recentRecord ? stockStats.recentRecord.cardTitle : 'None'}
-                                </span>
-                                <span className="svc-kpi-sub">
-                                    {stockStats.recentRecord
-                                        ? `+${stockStats.recentRecord.quantity} units (₹${stockStats.recentRecord.totalValue.toLocaleString('en-IN')})`
-                                        : 'No additions yet'}
-                                </span>
+                                <span className="svc-kpi-label">Best Sellers</span>
+                                {bestSellers.length === 0 ? (
+                                    <span className="svc-kpi-sub" style={{ marginTop: 6 }}>No orders placed yet</span>
+                                ) : (
+                                    <div className="svc-bestseller-list">
+                                        {bestSellers.map((item, i) => (
+                                            <div className="svc-bestseller-row" key={item.title}>
+                                                <span className="svc-bestseller-rank">#{i + 1}</span>
+                                                <span className="svc-bestseller-title">{item.title}</span>
+                                                <span className="svc-bestseller-qty">{item.qty} pcs</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
 

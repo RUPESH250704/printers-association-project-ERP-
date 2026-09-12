@@ -1,29 +1,3 @@
-import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
-import prisma from '../lib/prisma.js';
-
-export const authMiddleware = async (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'Authorization token required' });
-        }
-
-        const token = authHeader.split(' ')[1];
-        const decoded = jwt.verify(token, env.JWT_SECRET);
-
-        const user = await prisma.user.findUnique({
-            where: { id: decoded.id },
-            select: { id: true, email: true, role: true, name: true },
-        });
-
-        if (!user) {
-            return res.status(401).json({ error: 'User not found or disabled' });
-        }
-
-        req.user = user;
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid or expired token' });
-    }
-};
+import jwt from 'jsonwebtoken'; import { env } from '../config/env.js'; import prisma from '../lib/prisma.js'; import { UnauthorizedError, AppError } from '../utils/errors.js';
+export const authMiddleware = async (req, res, next) => { try { const token = req.headers.authorization?.startsWith('Bearer ') && req.headers.authorization.slice(7); if (!token) throw new UnauthorizedError('Authorization token required'); const decoded = jwt.verify(token, env.JWT_SECRET); const user = await prisma.user.findUnique({ where: { id: decoded.id }, select: { id: true, email: true, name: true, role: true } }); if (!user) throw new UnauthorizedError('User not found'); req.user = user; next(); } catch (error) { next(error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError' ? new UnauthorizedError('Invalid or expired token') : error); } };
+export const requireRole = (...roles) => (req, res, next) => roles.includes(req.user?.role) ? next() : next(new AppError('Insufficient permissions', 403, 'FORBIDDEN'));

@@ -1,26 +1,3 @@
 import { authService } from '../services/auth.service.js';
-
-export const authController = {
-    register: async (req, res, next) => {
-        try {
-            const { email, password, name } = req.body;
-            const user = await authService.register(email, password, name);
-            res.status(201).json({
-                message: 'User registered successfully',
-                user: { id: user.id, email: user.email, name: user.name },
-            });
-        } catch (error) {
-            next(error);
-        }
-    },
-
-    login: async (req, res, next) => {
-        try {
-            const { email, password } = req.body;
-            const result = await authService.login(email, password);
-            res.json(result);
-        } catch (error) {
-            next(error);
-        }
-    },
-};
+const cookie = (res, token) => res.cookie('refreshToken', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', maxAge: 7 * 24 * 60 * 60 * 1000 });
+export const authController = { createUser: async (req, res, next) => { try { const user = await authService.createUser(req.body.email, req.body.password, req.body.name, req.body.role); res.status(201).json({ user }); } catch(e){next(e)} }, register: async (req,res,next) => { try { const user = await authService.register(req.body.email, req.body.password, req.body.name); res.status(201).json({ user: { id:user.id,email:user.email,name:user.name,role:user.role } }); } catch(e){next(e)} }, login: async(req,res,next)=>{try{const result=await authService.login(req.body.email,req.body.password);cookie(res,result.refreshToken);delete result.refreshToken;res.json(result)}catch(e){next(e)}}, refresh:async(req,res,next)=>{try{res.json(await authService.refresh(req.cookies.refreshToken))}catch(e){next(e)}}, logout:(req,res)=>{res.clearCookie('refreshToken');res.status(204).end()}, me:async(req,res,next)=>{try{res.json({user:await authService.me(req.user.id)})}catch(e){next(e)}}, changePassword:async(req,res,next)=>{try{await authService.changePassword(req.user.id,req.body.currentPassword,req.body.newPassword);res.status(204).end()}catch(e){next(e)}} };

@@ -1,9 +1,2 @@
 import prisma from '../lib/prisma.js';
-
-export const orderRepository = {
-    create: async (data) => prisma.order.create({ data }),
-    findById: async (id) => prisma.order.findUnique({ where: { id } }),
-    findAll: async () => prisma.order.findMany(),
-    update: async (id, data) => prisma.order.update({ where: { id }, data }),
-    delete: async (id) => prisma.order.delete({ where: { id } }),
-};
+export const orderRepository={create:(data)=>prisma.order.create({data,include:{customer:true,items:true}}),findById:(id)=>prisma.order.findUnique({where:{id},include:{customer:true,items:true}}),findMany:(args)=>prisma.order.findMany({...args,include:{customer:true,items:true}}),count:(where)=>prisma.order.count({where}),update:(id,data)=>prisma.order.update({where:{id},data,include:{customer:true,items:true}}),delete:(id)=>prisma.order.delete({where:{id}}),transaction:(fn)=>prisma.$transaction(fn)};
