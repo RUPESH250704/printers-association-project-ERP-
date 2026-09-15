@@ -280,7 +280,7 @@ function Dashboard() {
                         </svg>
                         <div className="ph-brand-text">
                             <div className="ph-brand-name">SABARI</div>
-                            <div className="ph-brand-sub">CONTROL ROOM • ERP</div>
+                            <div className="ph-brand-sub">INVENTORY • ORDERS • ANALYTICS</div>
                         </div>
                     </div>
                 </div>

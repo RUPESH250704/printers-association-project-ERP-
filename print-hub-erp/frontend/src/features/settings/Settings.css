@@ -196,7 +196,7 @@
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    width: 220px;
+    width: 240px;
     background: var(--set-cream);
     border-radius: 16px;
     padding: 8px;
@@ -224,6 +224,7 @@
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
+    white-space: nowrap;
     transition: all 0.2s ease;
 }
 
