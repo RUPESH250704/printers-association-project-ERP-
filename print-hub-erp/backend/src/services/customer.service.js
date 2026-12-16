@@ -5,5 +5,5 @@ export const customerService = {
     getCustomerById: (id) => customerRepository.findById(id),
     getAllCustomers: () => customerRepository.findAll(),
     updateCustomer: (id, data) => customerRepository.update(id, data),
-    deleteCustomer: (id) => customerRepository.delete(id),
+    deleteCustomer: (id, version) => customerRepository.delete(id, version),
 };

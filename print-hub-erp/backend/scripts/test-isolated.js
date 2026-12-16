@@ -1,6 +1,8 @@
 // Only this command creates a database. The default test script needs no database.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'dotenv';
 import { PrismaClient } from '@prisma/client';
@@ -24,7 +26,7 @@ const env = { ...process.env, DATABASE_URL: testUrl.href, ERP_TEST_DB: name,
     SEED_ADMIN_EMAIL: '', SEED_ADMIN_PASSWORD: '',
     SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_SERVICE_ROLE_KEY: randomUUID(),
     CLIENT_URL: 'http://localhost:3000', CHECKPOINT_DISABLE: '1', PRISMA_HIDE_UPDATE_MESSAGE: '1' };
-let created = false;
+let created = false, uploadRoot;
 try {
     const [target] = await admin.$queryRaw`SELECT current_database() AS db, inet_server_addr()::text AS ip, inet_server_port() AS port`;
     if (target.db !== 'printers_erp_sunnyth' || !target.ip.startsWith('127.0.0.1/') && target.ip !== '127.0.0.1' || target.port !== 5432)
@@ -39,7 +41,11 @@ try {
     }
     let suites = browser ? ['test/browser-check.js', 'test/catalog.browser.js'] : ['test/auth.integration.js', 'test/counter.integration.js', 'test/staff.integration.js'];
     if (process.argv.includes('--visual')) suites = ['test/catalog.browser.js'];
-    if (browser) env.JWT_EXPIRES_IN = '6s';
+    if (browser) {
+        env.JWT_EXPIRES_IN = '6s';
+        uploadRoot=mkdtempSync(join(tmpdir(),'erp-browser-'));
+        env.ERP_TEST_UPLOAD_ROOT=uploadRoot;
+    }
     const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...suites], { env, stdio: 'inherit' });
     process.exitCode = run.status ?? 1;
 } catch (error) {
@@ -51,5 +57,8 @@ try {
             await admin.$executeRawUnsafe('DROP DATABASE "' + name + '"');
             console.log('Removed the disposable local authentication database.');
         }
-    } finally { await admin.$disconnect(); }
+    } finally {
+        await admin.$disconnect();
+        if(uploadRoot)rmSync(uploadRoot,{recursive:true});
+    }
 }

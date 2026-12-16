@@ -44,7 +44,7 @@ function App() {
                             <Route path="/wedding-cards" element={<StaffScreen key="cards" name="wedding-cards" component={WeddingCards} />} />
                             <Route path="/dashboard" element={<StaffScreen key="dashboard" name="dashboard" component={Dashboard} />} />
                             <Route path="/services" element={<StaffScreen key="services" name="services" component={Services} />} />
-                            <Route path="/orders" element={<Orders />} />
+                            <Route path="/orders" element={<StaffScreen name="orders" component={Orders} />} />
                             <Route path="/settings" element={<Settings />} />
                         </Route>
                         <Route path="*" element={<Navigate to="/login" replace />} />

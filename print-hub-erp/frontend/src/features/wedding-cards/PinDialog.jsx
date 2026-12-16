@@ -3,7 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 export default function PinDialog({ hint, submitLabel, onSubmit, onClose, disabled, unlocking, onSignIn, children }) {
     const dialog = useRef(null);
     const slots = useRef([]);
-    const [pin, setPin] = useState('');
+    const [digits, setDigits] = useState(['','','','']);
+    const pin = digits.join('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     useEffect(() => {
@@ -14,11 +15,12 @@ export default function PinDialog({ hint, submitLabel, onSubmit, onClose, disabl
     }, []);
 
     function change(index, raw) {
-        const digits = raw.replace(/\D/g, '');
+        const input = raw.replace(/\D/g, '').slice(0,4-index);
         setError('');
-        const value = pin.slice(0, index) + digits + pin.slice(index + Math.max(1, digits.length));
-        setPin(value.slice(0, 4));
-        if (digits) slots.current[Math.min(index + digits.length, 3)].focus();
+        const next = [...digits];
+        next.splice(index, input.length || 1, ...(input ? [...input] : ['']));
+        setDigits(next);
+        if (input) slots.current[Math.min(index + input.length, 3)].focus();
     }
     async function submit(event) {
         event.preventDefault();
@@ -28,7 +30,7 @@ export default function PinDialog({ hint, submitLabel, onSubmit, onClose, disabl
         try { await onSubmit(pin); }
         catch (failure) {
             setError(failure.message || 'Could not verify the PIN.');
-            setPin('');
+            setDigits(['','','','']);
             requestAnimationFrame(() => slots.current[0]?.focus());
         } finally { setBusy(false); }
     }
@@ -45,7 +47,7 @@ export default function PinDialog({ hint, submitLabel, onSubmit, onClose, disabl
                     </svg>
                 </button>}
             </div>
-            <form className="wc-modal-body" onSubmit={submit}>
+            <form autoComplete="off" className="wc-modal-body" onSubmit={submit}>
                 <p className="wc-pin-hint">{hint}</p>
                 {children}
                 <div className="wc-otp-field">
@@ -54,11 +56,13 @@ export default function PinDialog({ hint, submitLabel, onSubmit, onClose, disabl
                         {[0, 1, 2, 3].map(index => <input key={index}
                             id={unlocking ? (index === 0 ? 'unlock-pin' : 'unlock-pin-' + index) : 'pin-slot-' + index}
                             ref={node => { slots.current[index] = node; }} aria-label={`PIN digit ${index + 1}`}
-                            type="password" inputMode="numeric" autoComplete="off" disabled={busy}
-                            className={'wc-otp-slot' + (pin[index] ? ' wc-otp-slot--filled' : '')}
-                            maxLength={index === 0 ? 4 : 1} value={pin[index] || ''}
+                            type={CSS.supports('-webkit-text-security','disc')?'text':'password'}
+                            inputMode="numeric" autoComplete="one-time-code" data-1p-ignore data-lpignore="true" disabled={busy}
+                            className={'wc-otp-slot' + (digits[index] ? ' wc-otp-slot--filled' : '')}
+                            maxLength={index === 0 ? 4 : 1} value={digits[index] || ''}
+                            onPaste={e=>{e.preventDefault();change(index,e.clipboardData.getData('text'));}}
                             onFocus={e => e.target.select()} onChange={e => change(index, e.target.value)}
-                            onKeyDown={e => { if (e.key === 'Backspace' && !pin[index] && index > 0) slots.current[index - 1].focus(); }} />)}
+                            onKeyDown={e => { if (e.key === 'Backspace' && !digits[index] && index > 0) slots.current[index - 1].focus(); }} />)}
                     </div>
                     {error && <span className="wc-pin-error" role="alert">{error}</span>}
                 </div>

@@ -113,20 +113,31 @@ for (const [device, width, height] of [['desktop', 1440, 900], ['mobile', 390, 8
         await page.locator('.wc-modal-close').click();
         await page.locator('.wc-btn-display').click();
         await snap('enter-pin', '.wc-pin-modal-dark', 'keep');
+        if(!original){
+            const fits=await page.locator('.wc-pin-modal-dark').evaluate(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth && r.height<=innerHeight && el.scrollWidth<=el.clientWidth
+                    && getComputedStyle(el.parentElement).borderTopWidth==='0px';
+            });
+            assert.ok(fits);
+            await page.locator('.wc-gallery-choice').waitFor();
+            assert.equal(await page.locator('.wc-otp-slot[type=password]').count(),0);
+        }
         const pin = original ? (await readFile(join(reference, 'src/features/settings/settingsStore.js'), 'utf8')).match(/DEFAULT_PIN = '(\d{4})'/)[1] : account.pin;
         await page.locator('#pin-slot-0').fill(pin);
         await button('Verify & Display Cards').click();
         await snap('customer-display', '.wc-badge-customer');
         await snap('customer-grid', '.wc-card', 'element');
         if (!original) {
-            assert.equal(await page.locator('.wc-card-price, .wc-card-stock, .wc-btn-add, .wc-btn-order, .wc-profile-container').count(), 0);
+            assert.equal(await page.locator('.wc-card-price, .wc-card-stock, .wc-btn-add, .wc-order-modal, .wc-profile-container').count(), 0);
+            assert.ok(await page.locator('.wc-btn-order').first().isVisible());
             assert.equal((await page.request.get(origin + '/api/orders')).status(), 401);
         }
         await page.locator('.wc-btn-admin-mode').first().click();
         await snap('exit-pin', '.wc-pin-modal-dark', 'keep');
         if (!original && capture !== 'phase1') {
             assert.equal(await page.locator('.wc-pin-modal-dark .wc-otp-slot').count(), 4);
-            assert.equal(await page.locator('.wc-card-price, .wc-card-stock, .wc-btn-add, .wc-btn-order, .wc-profile-container').count(), 0);
+            assert.equal(await page.locator('.wc-card-price, .wc-card-stock, .wc-btn-add, .wc-order-modal, .wc-profile-container').count(), 0);
             await page.locator('#unlock-pin').fill(pin);
             await page.locator('.wc-pin-modal-dark .wc-btn-submit').click();
             await page.locator('.wc-btn-add').waitFor();

@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from './WeddingCeremonyScene';
 import useScrollReveal from './useScrollReveal';
 import { CatalogBrand, CatalogHero, CategoryFilter, CardArtwork } from './CatalogParts';
 import PinDialog from './PinDialog';
 import { usePrivateCarousel } from '@/assets/cards';
-import { addStockRecord } from '../services/stockHistoryStore';
-import { addOrder } from '../orders/ordersStore';
+import api from '../../services/api';
+import { addOrder, upload, privateFile } from '../orders/ordersStore';
 import { presentationCard, rasterizePreview } from './display-cards';
 import { session } from '../../services/api';
 import './WeddingCards.css';
@@ -15,11 +15,11 @@ const PREDEFINED_CATEGORIES = ['Royal', 'Floral', 'Scroll', 'Traditional', 'Mode
 
 const getTodayDate = () => {
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    return today.toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'});
 };
 
 
-function WeddingCards({ initialCards, stockHistorySeed }) {
+function WeddingCards({ initialCards, customers }) {
     const navigate = useNavigate();
     const carousel = usePrivateCarousel();
     const [cards, setCards] = useState(initialCards);
@@ -124,9 +124,15 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
     const handleImageChange = (e) => {
         const file = e.target.files[0];
         if (file) {
+            if(!['image/png','image/jpeg','image/gif','image/webp'].includes(file.type) || file.size>5*1024*1024){
+                e.target.value='';
+                showToast('Choose a PNG, JPEG, GIF or WebP image up to 5 MB.');
+                return;
+            }
             setImageFile(file);
             const reader = new FileReader();
-            reader.onloadend = () => setImagePreview(reader.result);
+            reader.onload = () => setImagePreview(reader.result);
+            reader.onerror = () => {setImageFile(null);showToast('Could not read this image.');};
             reader.readAsDataURL(file);
         }
     };
@@ -136,7 +142,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
         try {
             const { generation } = session.getSnapshot();
             const cards = await Promise.all(filteredCards.map(presentationCard));
-            const gallery = includeGallery ? await Promise.all(carousel.map(rasterizePreview)) : [];
+            const gallery = includeGallery && selectedCategoryFilter === 'All' ? await Promise.all(carousel.map(rasterizePreview)) : [];
             await session.startDisplay(cards, pin, generation, gallery);
             navigate('/wedding-cards/display', { replace: true });
         } finally {
@@ -144,7 +150,9 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
         }
     }
 
+    const submission = useRef(null);
     const handleOpenAddModal = () => {
+        submission.current = crypto.randomUUID();
         setEditingCardId(null);
         setCurrentStock(0);
         setForm({ title: '', category: '', description: '', price: '', stock: '', addStock: '' });
@@ -155,6 +163,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
 
     const handleOpenEditModal = (card) => {
         setEditingCardId(card.id);
+        setRemoveImage(false);
         const baseStock = card.stock !== undefined ? card.stock : 0;
         setCurrentStock(baseStock);
         setForm({
@@ -179,81 +188,72 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
         setImageFile(null);
     };
 
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!form.title.trim()) return;
-
-        const addedUnits = parseInt(form.addStock, 10);
-        const hasAddStock = form.addStock !== '' && !isNaN(addedUnits);
-        const finalStock = editingCardId
-            ? (hasAddStock ? Math.max(0, currentStock + addedUnits) : (parseInt(form.stock, 10) || 0))
-            : (parseInt(form.stock, 10) || 0);
-
-            if (editingCardId) {
-                if (hasAddStock && addedUnits > 0) {
-                    addStockRecord({
-                        cardId: editingCardId,
-                        cardTitle: form.title.trim(),
-                        category: form.category.trim() || 'General',
-                        quantity: addedUnits,
-                        unitPrice: parseFloat(form.price) || 0,
-                        notes: 'Restocked from Wedding Cards inventory',
-                    }, stockHistorySeed);
-                }
-                setCards((prev) =>
-                    prev.map((c) =>
-                    c.id === editingCardId
-                        ? {
-                                  ...c,
-                                  title: form.title.trim(),
-                                  category: form.category.trim(),
-                                  description: form.description.trim(),
-                                  price: parseFloat(form.price) || 0,
-                                  stock: finalStock,
-                                  image: imagePreview,
-                              }
-                        : c
-                )
-            );
-            showToast(`Card updated successfully! Stock: ${finalStock}`);
-        } else {
-            const newCard = {
-                id: Date.now(),
-                title: form.title.trim(),
-                category: form.category.trim(),
-                description: form.description.trim(),
-                price: parseFloat(form.price) || 0,
-                stock: finalStock,
-                image: imagePreview,
-            };
-            if (finalStock > 0) {
-                addStockRecord({
-                    cardId: newCard.id,
-                    cardTitle: newCard.title,
-                    category: newCard.category || 'General',
-                    quantity: finalStock,
-                    unitPrice: newCard.price,
-                    notes: 'Initial card creation stock',
-                }, stockHistorySeed);
-            }
-            setCards((prev) => [newCard, ...prev]);
-            showToast('New card added successfully!');
+    const [saving,setSaving] = useState(false);
+    const [removeImage,setRemoveImage]=useState(false);
+    useEffect(()=>{
+        let active=true;
+        for(const card of initialCards.filter(c=>c.imageUrl)){
+            privateFile(card.imageUrl).then(blob=>{
+                const reader=new FileReader();
+                reader.onload=()=>{if(active)setCards(rows=>rows.map(c=>c.id===card.id && c.imageUrl===card.imageUrl?{...c,image:reader.result}:c));};
+                reader.readAsDataURL(blob);
+            }).catch(()=>{if(active)showToast('Could not load a private card image.');});
         }
+        return ()=>{active=false;};
+    },[initialCards]);
 
-        handleCloseModal();
+    const handleSubmit = async e => {
+        e.preventDefault();
+        if(saving)return;
+        if(!form.title.trim() || !form.category.trim())return showToast('Enter a card title and category.');
+        if(imageFile && !imagePreview)return showToast('Wait for the image preview before saving.');
+        setSaving(true);
+        try {
+            const old=cards.find(c=>c.id===editingCardId);
+            const stock=old && form.addStock!=='' ? Math.max(0,currentStock+Number(form.addStock)) : Number(form.stock);
+            const imageUrl=imageFile ? await upload(imageFile) : removeImage ? null : old?.imageUrl;
+            const data={title:form.title.trim(),category:form.category.trim(),description:form.description.trim(),
+                stock,priceFrom:Number(form.price),imageUrl,previousStock:old?.stock,
+                ...(old ? {version:old.updatedAt} : {submissionId:submission.current})};
+            const row=old?await api.put('/wedding-cards/'+old.id,data):await api.post('/wedding-cards',data);
+            const saved={...row,price:row.priceFrom,image:imagePreview};
+            setCards(prev=>old?prev.map(c=>c.id===old.id?saved:c):[saved,...prev]);
+            if(selectedCategoryFilter!=='All' && row.category!==selectedCategoryFilter)setSelectedCategoryFilter('All');
+            handleCloseModal();
+            showToast(old?'Card updated successfully!':'New card added successfully!');
+        } catch(error){showToast(error.status===404?'Stock changed. Reload before editing.':error.message);}
+        finally{setSaving(false);}
     };
 
-    const handleDelete = (id) => {
-        setCards((prev) => prev.filter((c) => c.id !== id));
-        showToast('Card removed.');
+    const [deleteCard, setDeleteCard] = useState(null);
+    const deleteDialog = useRef(null);
+    useEffect(() => {
+        if (deleteCard) deleteDialog.current.showModal();
+    }, [deleteCard]);
+
+    const handleDelete = async () => {
+        if (saving || !deleteCard) return;
+        const { id, title } = deleteCard;
+        setSaving(true);
+        try {
+            await api.delete('/wedding-cards/'+id,{params:{version:deleteCard.updatedAt}});
+            setCards(prev=>prev.filter(c=>c.id!==id));
+            showToast(`“${title}” removed from inventory.`);
+        } catch (error) {
+            showToast(error.status === 404 ? 'Card unavailable. Refresh the inventory.' : 'Could not remove card. ' + error.message);
+        } finally {
+            setDeleteCard(null);
+            setSaving(false);
+        }
     };
 
     /* ---- Order Modal Handlers ---- */
     const handleOpenOrderModal = (card) => {
+        submission.current = crypto.randomUUID();
         setOrderingCard(card);
         setOrderForm({
             quantity: 1,
-            price: card.price ? card.price : '',
+            price: card.price ?? '',
             colorType: 'single',
             advanceAmount: '',
             dateOrdered: getTodayDate(),
@@ -264,6 +264,16 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
         });
         setOrderModalOpen(true);
     };
+
+    // Resolve the display selection only against the authenticated staff catalogue.
+    const orderCardId = useLocation().state?.orderCardId;
+    useEffect(() => {
+        if (orderCardId == null) return;
+        navigate('/wedding-cards', { replace: true, state: null });
+        const selected = initialCards.find(card => card.id === orderCardId);
+        if (selected) handleOpenOrderModal(selected);
+        else showToast('The selected design is no longer available.');
+    }, [orderCardId, initialCards, navigate]);
 
     const handleOrderChange = (e) => {
         setOrderForm({ ...orderForm, [e.target.name]: e.target.value });
@@ -281,16 +291,22 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
     };
 
     // Auto-calculated totals for the order form (re-derived on every render)
-    const orderQuantityNum = parseInt(orderForm.quantity, 10) || 0;
+    const orderQuantityNum = Number(orderForm.quantity) || 0;
     const orderPriceNum = parseFloat(orderForm.price) || 0;
     const orderAdvanceNum = parseFloat(orderForm.advanceAmount) || 0;
-    const orderTotalAmount = orderQuantityNum * orderPriceNum;
-    const orderRemainingAmount = Math.max(0, orderTotalAmount - orderAdvanceNum);
+    const orderTotalAmount = orderQuantityNum * Math.round(orderPriceNum * 100) / 100;
+    const orderRemainingAmount = Math.max(0, Math.round((orderTotalAmount - orderAdvanceNum)*100)/100);
 
-    const handleOrderSubmit = (e) => {
+    const handleOrderSubmit = async (e) => {
         e.preventDefault();
 
-        addOrder({
+        if(saving)return;
+        setSaving(true);
+        try {
+        await addOrder({
+            submissionId:submission.current,
+            customerId:orderForm.customerId,
+            attachmentFile:orderForm.attachmentFile,
             cardId: orderingCard?.id,
             cardTitle: orderingCard?.title,
             quantity: orderQuantityNum,
@@ -308,6 +324,8 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
         showToast(`Order placed successfully for "${orderingCard?.title}"! Track it from the Orders page.`);
         setOrderModalOpen(false);
         setOrderingCard(null);
+        } catch(error){showToast(error.message);}
+        finally{setSaving(false);}
     };
 
     const toastTimerRef = useRef(null);
@@ -339,7 +357,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
         <div className="wc-page">
             <WeddingCeremonyScene className="wc-scene-canvas" />
             <div className="wc-scene-fade" aria-hidden="true" />
-            {!switching && <>
+            <div style={{display:switching?"none":"contents"}}>
             {/* Notification Toast */}
             {toastMessage && <div className="wc-toast">{toastMessage}</div>}
 
@@ -476,16 +494,15 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
                                             </svg>
                                         </button>
-                                        <button
-                                            className="wc-card-action-btn wc-card-delete"
-                                            title="Remove card"
-                                            onClick={() => handleDelete(card.id)}
-                                        >
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                                <line x1="18" y1="6" x2="6" y2="18" />
-                                                <line x1="6" y1="6" x2="18" y2="18" />
-                                            </svg>
-                                        </button>
+                                        {session.getSnapshot().user?.role === 'ADMIN' && (
+                                            <button type="button" className="wc-card-action-btn wc-card-delete"
+                                                title="Delete card" aria-label={`Delete ${card.title}`}
+                                                onClick={() => setDeleteCard(card)}>
+                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                                                </svg>
+                                            </button>
+                                        )}
                                     </div>
 
                                     <CardArtwork image={card.image} title={card.title} category={card.category} />
@@ -509,16 +526,38 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                 </div>
             </main>
 
-            </>}
+            </div>
             {pinModalOpen && <PinDialog
-                hint={`Enter PIN to display ${filteredCards.length} selected designs for up to five minutes.`}
+                hint={filteredCards.length || includeGallery
+                    ? 'Enter PIN to access Customer Display Mode'
+                    : carousel.length && selectedCategoryFilter === 'All'
+                        ? 'No cards yet. Select the carousel previews below or add a wedding card first.'
+                        : 'No cards selected. Add a card or choose a different category.'}
                 submitLabel="Verify & Display Cards" onSubmit={startDisplay}
-                disabled={!filteredCards.length} onClose={() => setPinModalOpen(false)}>
+                disabled={!filteredCards.length && !(includeGallery && carousel.length && selectedCategoryFilter === 'All')} onClose={() => setPinModalOpen(false)}>
+                {filteredCards.some(card=>card.imageUrl && !card.image) &&
+                    <p className="wc-pin-hint">Images that haven’t loaded will be shown as placeholders.</p>}
                 {carousel.length > 0 && selectedCategoryFilter === 'All' && <label className="wc-gallery-choice">
                     <input type="checkbox" checked={includeGallery} onChange={event => setIncludeGallery(event.target.checked)} />
                     Include the {carousel.length} carousel previews
                 </label>}
             </PinDialog>}
+
+            {deleteCard && (
+                <dialog ref={deleteDialog} className="wc-modal wc-delete-dialog" aria-labelledby="wc-delete-title"
+                    onCancel={event => { event.preventDefault(); if (!saving) setDeleteCard(null); }}>
+                    <div className="wc-modal-header"><h2 id="wc-delete-title">Delete wedding card?</h2></div>
+                    <div className="wc-modal-body">
+                        <p>Remove <strong>{deleteCard.title}</strong> from inventory? Orders and stock history will be kept.</p>
+                        <div className="wc-delete-actions">
+                            <button type="button" className="wc-btn-admin-mode" disabled={saving} onClick={() => setDeleteCard(null)}>Cancel</button>
+                            <button type="button" className="wc-btn-submit" disabled={saving} onClick={handleDelete}>
+                                {saving ? 'Removing…' : 'Delete card'}
+                            </button>
+                        </div>
+                    </div>
+                </dialog>
+            )}
 
             {/* ===== Add / Edit Wedding Card Modal ===== */}
             {modalOpen && (
@@ -544,7 +583,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                         <button
                                             type="button"
                                             className="wc-img-remove-btn"
-                                            onClick={() => setImagePreview('')}
+                                            onClick={() => {setImagePreview("");setImageFile(null);setRemoveImage(true);}}
                                         >
                                             Change Image
                                         </button>
@@ -712,7 +751,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                 />
                             </div>
 
-                            <button type="submit" className="wc-btn-submit">
+                            <button disabled={saving} type="submit" className="wc-btn-submit">
                                 {editingCardId ? 'Update Wedding Card' : 'Save Wedding Card'}
                             </button>
                         </form>
@@ -735,6 +774,10 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                         </div>
 
                         <form className="wc-modal-body" onSubmit={handleOrderSubmit}>
+                            <label>Customer <select name="customerId" value={orderForm.customerId||''} onChange={handleOrderChange}>
+                                <option value="">Walk-in</option>
+                                {customers.map(c=><option key={c.id} value={c.id}>{c.name} {c.phone}</option>)}
+                            </select></label>
                             {/* Quantity & Price */}
                             <div className="wc-field-row">
                                 <div className="wc-field">
@@ -743,7 +786,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                         type="number"
                                         name="quantity"
                                         min="1"
-                                        value={orderForm.quantity}
+                                        max="10000000" value={orderForm.quantity}
                                         onChange={handleOrderChange}
                                         required
                                     />
@@ -756,7 +799,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                         placeholder="Enter price"
                                         min="0"
                                         step="0.01"
-                                        value={orderForm.price}
+                                        required max="1000000" value={orderForm.price}
                                         onChange={handleOrderChange}
                                     />
                                 </div>
@@ -797,7 +840,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                         placeholder="e.g. 500"
                                         min="0"
                                         step="0.01"
-                                        value={orderForm.advanceAmount}
+                                        max={orderTotalAmount} value={orderForm.advanceAmount}
                                         onChange={handleOrderChange}
                                     />
                                 </div>
@@ -830,7 +873,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                     <input
                                         type="date"
                                         name="expectedDeliveryDate"
-                                        value={orderForm.expectedDeliveryDate}
+                                        min={orderForm.dateOrdered} value={orderForm.expectedDeliveryDate}
                                         onChange={handleOrderChange}
                                         required
                                     />
@@ -879,7 +922,7 @@ function WeddingCards({ initialCards, stockHistorySeed }) {
                                 )}
                             </div>
 
-                            <button type="submit" className="wc-btn-submit wc-btn-order-submit">
+                            <button disabled={saving} type="submit" className="wc-btn-submit wc-btn-order-submit">
                                 Confirm & Submit Order
                             </button>
                         </form>

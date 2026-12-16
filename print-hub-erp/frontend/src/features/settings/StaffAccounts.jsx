@@ -57,7 +57,7 @@ export default function StaffAccounts({ revision, currentUser, onSignedOut }) {
                 </form>
                 <form className="set-form" onSubmit={event => { event.preventDefault(); change('pin'); }}>
                     <div className="set-form-group"><label htmlFor="staff-pin">Employee display PIN</label>
-                        <input className="set-form-input" id="staff-pin" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required value={pin} onChange={event => setPin(event.target.value)} /></div>
+                        <input className="set-form-input" id="staff-pin" type={CSS.supports('-webkit-text-security','disc')?'text':'password'} style={{WebkitTextSecurity:'disc'}} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required value={pin} onChange={event => setPin(event.target.value)} /></div>
                     <div className="set-form-group"><label htmlFor="staff-admin-password">Your administrator password</label>
                         <input className="set-form-input" id="staff-admin-password" type="password" autoComplete="current-password" required value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} /></div>
                     <button className="set-btn-primary" disabled={busy}>Save Employee PIN</button>

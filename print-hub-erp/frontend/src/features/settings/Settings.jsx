@@ -5,6 +5,7 @@ import { passwordValidationError } from '../auth/password-validation';
 import { authService } from '../../services/auth.service';
 import api from '../../services/api';
 import './Settings.css';
+import Records from './Records';
 import StaffAccounts from './StaffAccounts';
 
 /* Reusable 4-digit OTP slot group (same interaction pattern as the
@@ -39,7 +40,9 @@ function OtpSlotGroup({ idPrefix, value, onChange, autoFocus }) {
                     id={`${idPrefix}-${index}`}
                     ref={(el) => { slotRefs.current[index] = el; }}
                     className={`set-otp-slot${value[index] ? ' set-otp-slot--filled' : ''}`}
-                    type="password"
+                    type={CSS.supports('-webkit-text-security','disc')?'text':'password'}
+                    style={{WebkitTextSecurity:'disc'}}
+                    autoComplete="one-time-code"
                     inputMode="numeric"
                     maxLength={index === 0 ? 4 : 1}
                     value={value[index] || ''}
@@ -434,7 +437,7 @@ export default function Settings() {
                         </section>
                     )}
 
-                    {/* ---- Logout Card ---- */}
+                    <Records/>
                     {currentUser?.role === 'ADMIN' && <StaffAccounts revision={staffRevision} currentUser={currentUser} onSignedOut={handleLogout} />}
                     <section className="set-card set-card-danger">
                         <div className="set-card-icon-wrap set-card-icon-danger">

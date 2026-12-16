@@ -1,4 +1,5 @@
 import express from 'express';
+import { z } from 'zod';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -16,9 +17,10 @@ import { resourceRoutes } from './routes/resource.routes.js';
 import { errorMiddleware } from './middleware/error.middleware.js';
 import { authMiddleware } from './middleware/auth.middleware.js';
 import displayRoutes, { servePreview } from './routes/display.routes.js';
-import { INITIAL_CARDS, INITIAL_STOCK_HISTORY, OFFSET_INKS, PAPER_STOCKS, TIMEFRAME_DATA } from './services/staff-reference.js';
-
+import business from './routes/business.routes.js';
+import { numericJson } from './services/money.js';
 const app = express();
+app.set('json replacer', numericJson);
 if (env.TRUST_PROXY_HOPS) app.set('trust proxy', env.TRUST_PROXY_HOPS);
 app.use(helmet());
 app.use(cors({ origin: clientOrigins, credentials: true }));
@@ -48,9 +50,15 @@ app.use('/api/auth', rateLimit({
 app.use('/api/display', displayRoutes);
 // All existing and future operational routes pass through this gate.
 app.use('/api', authMiddleware);
-app.get('/api/reference/wedding-cards', (req, res) => res.json({ initialCards: INITIAL_CARDS, stockHistorySeed: INITIAL_STOCK_HISTORY }));
-app.get('/api/reference/services', (req, res) => res.json({ inks: OFFSET_INKS, papers: PAPER_STOCKS, stockHistorySeed: INITIAL_STOCK_HISTORY }));
-app.get('/api/reference/dashboard', (req, res) => res.json({ timeframes: TIMEFRAME_DATA }));
+app.use('/api', (req,res,next) => {
+    if (req.method==='DELETE' && req.query.version!==undefined && !z.iso.datetime().safeParse(req.query.version).success)
+        return res.status(400).json({error:{code:'VALIDATION_ERROR',message:'Invalid record version.'}});
+    const match = req.path.match(/^\/(?:orders|print-orders|customers|services|stock-history|wedding-cards)\/([^/]+)\/?$/);
+    if (match && (!/^[1-9]\d*$/.test(match[1]) || Number(match[1]) > 2147483647))
+        return res.status(400).json({error:{message:'Invalid record ID.'}});
+    next();
+});
+app.use('/api', business);
 app.get('/api/catalog/previews/:number', servePreview);
 app.use('/api/customers', customerRoutes);
 app.use('/api/orders', orderRoutes);

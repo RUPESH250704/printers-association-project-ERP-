@@ -1,3 +1,5 @@
+import { mkdir,readFile,writeFile,unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AppError, NotFoundError, ValidationError } from '../utils/errors.js';
 
@@ -34,7 +36,7 @@ function extension(bytes) {
     throw new ValidationError('Unsupported file format.');
 }
 
-export function privateFiles(storage, name) {
+export function privateFiles(storage, name, localRoot) {
     const unavailable = () => new AppError('Private storage unavailable.', 503, 'STORAGE_UNAVAILABLE');
     async function bucket() {
         const { data, error } = await storage.getBucket(name);
@@ -51,12 +53,26 @@ export function privateFiles(storage, name) {
             if (types[ext] !== file.mimetype || (ext === 'pdf') !== (kind === 'document'))
                 throw new ValidationError('File type does not match the requested upload.');
             const key = (kind === 'document' ? 'documents/' : 'images/') + Date.now() + '-' + randomUUID() + '.' + ext;
+            if (localRoot) {
+                await mkdir(join(localRoot,kind),{recursive:true,mode:0o700});
+                await writeFile(join(localRoot,kind,key.split('/')[1]),file.buffer,{flag:'wx',mode:0o600});
+                return {key,url:filePath(key)};
+            }
             const result = await (await bucket()).upload(key, file.buffer, { contentType: types[ext], upsert: false });
             if (result.error) throw unavailable();
             return { key, url: filePath(key) };
         },
         async read(key, kind) {
             checkKey(key, kind);
+            if (localRoot) {
+                try {
+                    const bytes=await readFile(join(localRoot,kind,key.split('/')[1]));
+                    return {bytes,type:types[key.split('.').pop().toLowerCase()]};
+                } catch(error) {
+                    if(error.code==='ENOENT')throw new NotFoundError('File');
+                    throw unavailable();
+                }
+            }
             const { data, error } = await (await bucket()).download(key);
             if (error) {
                 if ([400,404].includes(Number(error.statusCode || error.status))) throw new NotFoundError('File');
@@ -66,6 +82,7 @@ export function privateFiles(storage, name) {
         },
         async remove(key, kind) {
             checkKey(key, kind);
+            if (localRoot) return unlink(join(localRoot,kind,key.split('/')[1]));
             if ((await (await bucket()).remove([key])).error) throw unavailable();
         },
     };

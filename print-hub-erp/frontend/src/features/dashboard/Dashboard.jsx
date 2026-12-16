@@ -61,11 +61,11 @@ function Dashboard({ timeframes }) {
         const highestVal = Math.max(
             ...chartPoints.map((p) => Math.max(p.revenue, p.invested))
         );
-        return highestVal * 1.15; // 15% top headroom
+        return Math.max(1,highestVal) * 1.15; // 15% top headroom
     }, [chartPoints]);
 
     const maxVolume = useMemo(() => {
-        return Math.max(...chartPoints.map((p) => p.volume)) * 1.35;
+        return Math.max(1,...chartPoints.map((p) => p.volume)) * 1.35;
     }, [chartPoints]);
 
     // Computed coordinates for each point
@@ -147,7 +147,7 @@ function Dashboard({ timeframes }) {
     }, []);
 
     const completedRatio = Math.round(
-        (currentStats.completed / (currentStats.completed + currentStats.remaining)) * 100
+        (currentStats.completed / (currentStats.completed + currentStats.remaining || 1)) * 100
     );
 
     return (
@@ -525,8 +525,8 @@ function Dashboard({ timeframes }) {
                                         <div className="ph-tooltip-row net">
                                             <span className="ph-tooltip-label">Net Return:</span>
                                             <span className="ph-tooltip-val net">
-                                                +₹{(activePoint.revenue - activePoint.invested).toLocaleString('en-IN')} (
-                                                {Math.round(((activePoint.revenue - activePoint.invested) / activePoint.invested) * 100)}% ROI)
+                                                ₹{(activePoint.revenue - activePoint.invested).toLocaleString('en-IN')} (
+                                                {activePoint.invested ? Math.round(((activePoint.revenue - activePoint.invested) / activePoint.invested) * 100) : "—"}% ROI)
                                             </span>
                                         </div>
                                     </div>
@@ -550,9 +550,9 @@ function Dashboard({ timeframes }) {
                         <div className="ph-stat-value">{currentStats.revenue}</div>
 
                         <div className="ph-stat-bottom">
-                            <span className="ph-trend-badge positive">
+                            <span className={currentStats.revenuePositive?'ph-trend-badge positive':'ph-trend-badge'}>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                    <polyline points="18 15 12 9 6 15" />
+                                    <polyline points={currentStats.revenuePositive?"18 15 12 9 6 15":"18 9 12 15 6 9"} />
                                 </svg>
                                 {currentStats.revenueTrend}
                             </span>
@@ -579,9 +579,9 @@ function Dashboard({ timeframes }) {
                         <div className="ph-stat-value">{currentStats.orders}</div>
 
                         <div className="ph-stat-bottom">
-                            <span className="ph-trend-badge positive">
+                            <span className={currentStats.ordersPositive?'ph-trend-badge positive':'ph-trend-badge'}>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                    <polyline points="18 15 12 9 6 15" />
+                                    <polyline points={currentStats.ordersPositive?"18 15 12 9 6 15":"18 9 12 15 6 9"} />
                                 </svg>
                                 {currentStats.ordersTrend}
                             </span>
@@ -635,11 +635,11 @@ function Dashboard({ timeframes }) {
                                 <div className="ph-progress-track">
                                     <div
                                         className="ph-progress-fill remaining"
-                                        style={{ width: `${100 - completedRatio}%` }}
+                                        style={{ width: `${currentStats.remaining ? 100 - completedRatio : 0}%` }}
                                     />
                                 </div>
                                 <span className="ph-progress-text remaining">
-                                    {100 - completedRatio}% in queue
+                                    {currentStats.remaining ? 100 - completedRatio : 0}% in queue
                                 </span>
                             </div>
                         </div>

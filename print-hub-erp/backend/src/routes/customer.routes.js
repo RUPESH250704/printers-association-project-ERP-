@@ -16,7 +16,7 @@ router.use(authMiddleware);
 router.post('/', validate(customer), customerController.create);
 router.get('/:id', customerController.getById);
 router.get('/', customerController.getAll);
-router.put('/:id', validate(customer.partial()), customerController.update);
+router.put('/:id', validate(customer.partial().extend({version:z.iso.datetime().optional()})), customerController.update);
 router.delete('/:id', customerController.delete);
 
 export default router;

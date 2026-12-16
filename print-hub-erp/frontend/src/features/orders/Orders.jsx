@@ -1,17 +1,20 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
-import { getOrders, getCompletedOrders, updateOrderStatus, completeOrder } from './ordersStore';
+import api, { session } from '../../services/api';
+import { changeOrder, privateFile, upload } from './ordersStore';
 import './Orders.css';
 
 const STATUS_OPTIONS = ['Designing', 'Printing', 'Packing', 'Ready', 'Paid & Complete'];
 
-export default function Orders() {
+export default function Orders({records,customers}) {
     const navigate = useNavigate();
 
     const [activeView, setActiveView] = useState('active'); // 'active' | 'completed'
-    const [orders, setOrders] = useState([]);
-    const [completedOrders, setCompletedOrders] = useState([]);
+    const [rows,setRows]=useState(records);
+    const orders=rows.filter(o=>!o.completedAt);
+    const completedOrders=rows.filter(o=>o.completedAt);
+    const [busy,setBusy]=useState(false);
     const [toastMessage, setToastMessage] = useState('');
 
     const [profileOpen, setProfileOpen] = useState(false);
@@ -21,18 +24,6 @@ export default function Orders() {
         setToastMessage(msg);
         setTimeout(() => setToastMessage(''), 3500);
     };
-
-    const refreshOrders = () => {
-        setOrders(getOrders());
-        setCompletedOrders(getCompletedOrders());
-    };
-
-    useEffect(() => {
-        refreshOrders();
-        const handleUpdate = () => refreshOrders();
-        window.addEventListener('sabari-orders-updated', handleUpdate);
-        return () => window.removeEventListener('sabari-orders-updated', handleUpdate);
-    }, []);
 
     useEffect(() => {
         const handleClickOutside = (e) => {
@@ -44,15 +35,64 @@ export default function Orders() {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    const handleStatusChange = (orderId, newStatus) => {
-        updateOrderStatus(orderId, newStatus);
-        showToast('Order status updated.');
-    };
-
-    const handleConfirmComplete = (orderId) => {
-        completeOrder(orderId);
-        showToast('Order moved to Completed Orders.');
-    };
+    async function save(order,changes,file) {
+        if(busy)return;
+        setBusy(true);
+        try{
+            if(file?.size) Object.assign(changes.print,{attachmentUrl:await upload(file),attachmentName:file.name});
+            const updated=await changeOrder(order,changes);
+            setRows(prev=>[updated,...prev.filter(o=>o.id!==order.id)]);
+            showToast(changes.complete?'Order moved to Completed Orders.':'Order updated.');
+        }catch(error){showToast(error.status===404?'Order changed. Reload and try again.':error.message);}
+        finally{setBusy(false);}
+    }
+    async function cancel(order){
+        if(busy || !window.confirm('Cancel order for '+order.cardTitle+'?'))return;
+        setBusy(true);
+        try {
+            await api.delete('/orders/'+order.id+'?version='+encodeURIComponent(order.version));
+            setRows(prev=>prev.filter(o=>o.id!==order.id));
+            showToast('Order cancelled.');
+        } catch(error){showToast(error.status===404?'Order changed. Reload and try again.':error.message);}
+        finally{setBusy(false);}
+    }
+    async function download(order){
+        try{
+            const anchor=document.createElement('a');
+            anchor.href=URL.createObjectURL(await privateFile(order.attachmentUrl));
+            anchor.download=order.attachmentName;
+            anchor.click();
+            setTimeout(()=>URL.revokeObjectURL(anchor.href),30000);
+        }catch(error){showToast(error.message);}
+    }
+    function details(order){
+        return <details><summary>{order.cardTitle} {order.customer?.name}</summary>
+            <p>{order.orderNo}</p>
+            <p>{order.description} · {order.expectedDeliveryDate}</p>
+            {order.attachmentUrl?<button onClick={()=>download(order)}>{order.attachmentName}</button>:order.attachmentName}
+            {!order.completedAt && order.editable && <form key={order.version} onSubmit={e=>{
+                e.preventDefault();
+                const values=Object.fromEntries(new FormData(e.currentTarget));
+                const {file,customerId,...fields}=values;
+                for(const k of ['quantity','agreedPrice','advanceAmount'])fields[k]=Number(fields[k]);
+                save(order,{print:{...order,...fields},customerId:Number(customerId)||null},file);
+            }}>
+                {['quantity','agreedPrice','advanceAmount','dateOrdered','expectedDeliveryDate','description'].map((key,i)=>
+                    <div key={key}><label>{['Quantity','Unit price','Advance','Ordered','Delivery','Description'][i]}
+                        <input name={key} defaultValue={order[key]} type={i<3?'number':i<5?'date':'text'}
+                            min={i===0?1:0} step={i===0?1:'0.01'} required={i<4}/></label></div>)}
+                <select name="customerId" defaultValue={order.customerId||''}><option value="">Walk-in</option>
+                    {order.customerId && !customers.some(c=>c.id===order.customerId) &&
+                        <option value={order.customerId}>{order.customer?.name} (archived)</option>}
+                    {customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                <select name="colorType" defaultValue={order.colorType}><option value="single">Single</option><option value="multi">Multi</option></select>
+                <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png"/>
+                <button disabled={busy}>Save order</button>
+            </form>}
+            {!order.completedAt && session.getSnapshot().user?.role==='ADMIN' &&
+                <button type="button" disabled={busy} onClick={()=>cancel(order)}>Cancel order</button>}
+        </details>;
+    }
 
     const orderStats = useMemo(() => {
         const totalActive = orders.length;
@@ -272,7 +312,7 @@ export default function Orders() {
                                         orders.map((order) => (
                                             <tr key={order.id}>
                                                 <td className="ord-mono-cell">{order.dateOrdered}</td>
-                                                <td style={{ fontWeight: 600 }}>{order.cardTitle}</td>
+                                                <td style={{ fontWeight: 600 }}>{details(order)}</td>
                                                 <td>{order.quantity}</td>
                                                 <td>
                                                     <span className={`ord-color-badge ${order.colorType}`}>
@@ -284,9 +324,9 @@ export default function Orders() {
                                                 <td className="ord-mono-cell ord-remaining-cell">₹{order.remainingAmount.toLocaleString('en-IN')}</td>
                                                 <td>
                                                     <select
-                                                        className="ord-status-select"
+                                                        className="ord-status-select" disabled={busy}
                                                         value={order.status}
-                                                        onChange={(e) => handleStatusChange(order.id, e.target.value)}
+                                                        onChange={(e) => save(order,{status:e.target.value})}
                                                     >
                                                         {STATUS_OPTIONS.map((s) => (
                                                             <option key={s} value={s}>{s}</option>
@@ -296,8 +336,8 @@ export default function Orders() {
                                                 <td>
                                                     {order.status === 'Paid & Complete' && (
                                                         <button
-                                                            className="ord-btn-confirm"
-                                                            onClick={() => handleConfirmComplete(order.id)}
+                                                            className="ord-btn-confirm" disabled={busy}
+                                                            onClick={() => save(order,{complete:true})}
                                                         >
                                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="14" height="14">
                                                                 <polyline points="20 6 9 17 4 12" />
@@ -350,7 +390,7 @@ export default function Orders() {
                                                         : '—'}
                                                 </td>
                                                 <td className="ord-mono-cell">{order.dateOrdered}</td>
-                                                <td style={{ fontWeight: 600 }}>{order.cardTitle}</td>
+                                                <td style={{ fontWeight: 600 }}>{details(order)}</td>
                                                 <td>{order.quantity}</td>
                                                 <td>
                                                     <span className={`ord-color-badge ${order.colorType}`}>

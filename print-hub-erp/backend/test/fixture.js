@@ -21,5 +21,15 @@ export async function fixture(namespace = '') {
         await prisma.user.update({ where: { id: user.id }, data: { displayPinHash: await hashPin(user.id, pin) } });
         accounts[role] = { id: user.id, email, password, pin };
     }
+    if (namespace === '' || namespace === '-visual') {
+        const { INITIAL_CARDS, OFFSET_INKS, PAPER_STOCKS } = await import('./catalog-data.js');
+        if (!await prisma.weddingCard.count()) {
+            for (const { title, category, description, price, stock } of INITIAL_CARDS)
+                await prisma.weddingCard.create({ data: { title, category, description, priceFrom: price, stock } });
+            for (const item of [...OFFSET_INKS, ...PAPER_STOCKS])
+                await prisma.service.create({ data: { name: item.name, category: item.unit ? 'Ink' : 'Paper',
+                    stock: item.stockKg ?? item.currentReams, basePrice: item.basePrice ?? item.pricePerReam, details: item } });
+        }
+    }
     return { prisma, accounts };
 }

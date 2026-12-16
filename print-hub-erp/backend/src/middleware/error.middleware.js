@@ -4,6 +4,8 @@ import { AppError } from '../utils/errors.js';
 export function errorMiddleware(err, req, res, next) {
     if (res.headersSent) return next(err);
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
+        if (['P2034','P2003'].includes(err.code)) return res.status(409).json({error:{message:'Record changed or unavailable. Refresh and try again.'}});
+        if (['P2000','P2020','P2033'].includes(err.code)) return res.status(400).json({error:{message:'Value is out of range.'}});
         if (err.code === 'P2002') return res.status(409).json({ error: { code: 'CONFLICT', message: 'A record with this value already exists.' } });
         if (err.code === 'P2025') return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
     }

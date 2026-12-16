@@ -38,6 +38,8 @@ test('invalid credentials return 401 without reflecting the password', async () 
     assert.equal(JSON.stringify(r.data).includes(password),false);
 });
 const businessRequests = [
+    ['GET','/reference/orders'], ['POST','/print-orders'], ['PUT','/print-orders/1'],
+    ['POST','/legacy'], ['POST','/ink-purchases'], ['GET','/settings/shop'], ['PUT','/settings/shop'],
     ['GET', '/auth/me'], ['GET', '/customers'], ['POST', '/customers'],
     ['GET', '/orders'], ['POST', '/orders'], ['GET', '/services'], ['GET', '/services/1'],
     ['GET', '/stock-history'], ['GET', '/settings/profile'], ['GET', '/dashboard/stats'],

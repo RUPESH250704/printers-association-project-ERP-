@@ -40,7 +40,7 @@ export const customerController = {
 
     delete: async (req, res, next) => {
         try {
-            await customerService.deleteCustomer(parseInt(req.params.id));
+            await customerService.deleteCustomer(parseInt(req.params.id),req.query.version);
             res.json({ message: 'Customer deleted successfully' });
         } catch (error) {
             next(error);

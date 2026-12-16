@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
-import { getStockHistory, addStockRecord, getInkPurchases, logInkPurchase } from './stockHistoryStore';
-import { getOrders, getCompletedOrders } from '../orders/ordersStore';
+import { Products } from '../settings/Records';
+import api from '../../services/api';
 import './Services.css';
 
-export default function Services({ inks, papers, stockHistorySeed }) {
+export default function Services({ inks:initialInks, papers, history, purchases, allOrders, services }) {
     const navigate = useNavigate();
 
     // Active View Tab: 'overview' | 'stock-dashboard' | 'ink-stock' | 'paper-stock'
@@ -35,7 +35,13 @@ export default function Services({ inks, papers, stockHistorySeed }) {
     /* =========================================================
        SERVICE 1: STOCK DASHBOARD STATE & LOGIC
        ========================================================= */
-    const [stockHistory, setStockHistory] = useState([]);
+    const [stockHistory, setStockHistory] = useState(history);
+    const [products,setProducts]=useState([...initialInks,...papers,...services]);
+    const inks=products.filter(p=>p.category==='Ink').map(p=>({...p.details,...p,stockKg:p.stock,desc:p.description??p.details?.desc}));
+    papers=products.filter(p=>p.category==='Paper').map(p=>({...p.details,...p,currentReams:p.stock,pricePerReam:p.basePrice,desc:p.description??p.details?.desc}));
+    const stockSubmission=useRef(null);
+    const invoiceId=useRef(null);
+    const [saving,setSaving]=useState(false);
     const [historySearch, setHistorySearch] = useState('');
     const [historyCategory, setHistoryCategory] = useState('All');
     const [graphMetric, setGraphMetric] = useState('cumulative');
@@ -51,13 +57,9 @@ export default function Services({ inks, papers, stockHistorySeed }) {
         notes: '',
     });
 
-    const refreshStockHistory = () => {
-        setStockHistory(getStockHistory(stockHistorySeed));
-    };
-
     const bestSellers = useMemo(() => {
-        const allOrders = [...getOrders(), ...getCompletedOrders()];
-        const tally = {};
+
+        const tally = Object.create(null);
         allOrders.forEach((o) => {
             if (!o.cardTitle) return;
             if (!tally[o.cardTitle]) tally[o.cardTitle] = { title: o.cardTitle, count: 0, qty: 0 };
@@ -69,18 +71,11 @@ export default function Services({ inks, papers, stockHistorySeed }) {
             .slice(0, 3);
     }, []);
 
-    useEffect(() => {
-        refreshStockHistory();
-        const handleUpdate = () => refreshStockHistory();
-        window.addEventListener('sabari-stock-history-updated', handleUpdate);
-        return () => window.removeEventListener('sabari-stock-history-updated', handleUpdate);
-    }, []);
-
     const stockStats = useMemo(() => {
-        const totalInvestment = stockHistory.reduce((sum, item) => sum + (item.totalValue || 0), 0);
-        const totalUnitsAdded = stockHistory.reduce((sum, item) => sum + (item.quantity || 0), 0);
-        const uniqueCards = new Set(stockHistory.map((item) => item.cardTitle)).size;
-        const recentRecord = stockHistory[0] || null;
+        const totalInvestment = stockHistory.reduce((sum, item) => sum + (item.type==="IN"?item.totalValue:0), 0);
+        const totalUnitsAdded = stockHistory.reduce((sum, item) => sum + (item.type==="IN"?item.quantity:0), 0);
+        const uniqueCards = new Set(stockHistory.filter(s=>s.type==="IN").map((item) => item.cardTitle)).size;
+        const recentRecord = stockHistory.find(s=>s.type==="IN") || null;
 
         return {
             totalInvestment,
@@ -101,7 +96,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
     }, [stockHistory, historySearch, historyCategory]);
 
     const graphData = useMemo(() => {
-        const sorted = [...stockHistory].sort((a, b) => new Date(a.date) - new Date(b.date));
+        const sorted = stockHistory.filter(row=>row.type==="IN").sort((a, b) => new Date(a.date) - new Date(b.date));
         let runningTotal = 0;
 
         return sorted.map((item) => {
@@ -118,23 +113,29 @@ export default function Services({ inks, papers, stockHistorySeed }) {
         });
     }, [stockHistory]);
 
-    const handleQuickAddStockSubmit = (e) => {
+    const handleQuickAddStockSubmit = async (e) => {
         e.preventDefault();
         if (!addStockForm.cardTitle.trim() || !addStockForm.quantity) {
             showToast('Please specify a card name and quantity.');
             return;
         }
 
-        const qty = parseInt(addStockForm.quantity, 10);
-        const price = parseFloat(addStockForm.unitPrice) || 35;
+        const qty = Number(addStockForm.quantity);
+        const price = Number(addStockForm.unitPrice || 35);
 
-        addStockRecord({
-            cardTitle: addStockForm.cardTitle.trim(),
+        if(saving)return;
+        setSaving(true);
+        try {
+        const row=await api.post('/stock-history',{
+            submissionId:stockSubmission.current, type:'IN',itemName: addStockForm.cardTitle.trim(),
             category: addStockForm.category,
             quantity: qty,
             unitPrice: price,
             notes: addStockForm.notes.trim() || 'Direct replenishment from Stock Dashboard',
-        }, stockHistorySeed);
+        });
+        setStockHistory(prev=>[{...row,cardTitle:row.itemName,totalValue:qty*price,date:new Date(row.createdAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'})},...prev]);
+        } catch(error){showToast(error.message);return;}
+        finally{setSaving(false);}
 
         setAddStockModalOpen(false);
         setAddStockForm({ cardTitle: '', category: 'Royal', quantity: '', unitPrice: '', notes: '' });
@@ -147,25 +148,14 @@ export default function Services({ inks, papers, stockHistorySeed }) {
     const [inkQuantities, setInkQuantities] = useState(
         inks.reduce((acc, ink) => ({ ...acc, [ink.id]: 1 }), {})
     );
-    const [inkPrices, setInkPrices] = useState(
-        inks.reduce((acc, ink) => ({ ...acc, [ink.id]: ink.basePrice }), {})
-    );
+    const [inkPrices,setInkPrices]=useState({});
     const [addedFeedback, setAddedFeedback] = useState({});
     const [cart, setCart] = useState([]);
     const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
     const [orderConfirmedModal, setOrderConfirmedModal] = useState(null);
 
     const [inkView, setInkView] = useState('inks'); // 'inks' | 'history'
-    const [inkPurchaseHistory, setInkPurchaseHistory] = useState([]);
-
-    const refreshInkPurchaseHistory = () => setInkPurchaseHistory(getInkPurchases());
-
-    useEffect(() => {
-        refreshInkPurchaseHistory();
-        const handleUpdate = () => refreshInkPurchaseHistory();
-        window.addEventListener('sabari-ink-purchases-updated', handleUpdate);
-        return () => window.removeEventListener('sabari-ink-purchases-updated', handleUpdate);
-    }, []);
+    const [inkPurchaseHistory, setInkPurchaseHistory] = useState(purchases);
 
     const handleQtyChange = (inkId, delta) => {
         setInkQuantities((prev) => ({
@@ -175,10 +165,10 @@ export default function Services({ inks, papers, stockHistorySeed }) {
     };
 
     const handleCustomQtyChange = (inkId, val) => {
-        const parsed = parseInt(val, 10);
+        const parsed = Number(val);
         setInkQuantities((prev) => ({
             ...prev,
-            [inkId]: isNaN(parsed) ? 1 : Math.max(1, parsed),
+            [inkId]: Number.isInteger(parsed) ? Math.max(1, parsed) : 1,
         }));
     };
 
@@ -191,12 +181,17 @@ export default function Services({ inks, papers, stockHistorySeed }) {
 
     const handleAddToCart = (ink) => {
         const qty = inkQuantities[ink.id] || 1;
-        const price = inkPrices[ink.id] || ink.basePrice;
+        const price = inkPrices[ink.id] ?? ink.basePrice;
 
+        if (!Number.isInteger(qty) || qty < 1 || qty > 10000000 || price < 0 || price > 1000000 || Number(price.toFixed(2)) !== price) {
+            showToast('Enter a whole quantity and a price with up to two decimal places.');
+            return;
+        }
         setCart((prevCart) => {
             const existingIndex = prevCart.findIndex((item) => item.id === ink.id);
             if (existingIndex > -1) {
                 const updated = [...prevCart];
+                updated[existingIndex]={...updated[existingIndex]};
                 updated[existingIndex].quantity += qty;
                 updated[existingIndex].unitPrice = price;
                 updated[existingIndex].lineTotal = updated[existingIndex].quantity * price;
@@ -206,6 +201,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                 ...prevCart,
                 {
                     id: ink.id,
+                    version: ink.updatedAt,
                     name: ink.name,
                     type: ink.type,
                     swatch: ink.swatch,
@@ -248,8 +244,9 @@ export default function Services({ inks, papers, stockHistorySeed }) {
     };
 
     const cartTotals = useMemo(() => {
-        const subtotal = cart.reduce((sum, item) => sum + item.lineTotal, 0);
-        const gstTax = Math.round(subtotal * 0.18);
+        const cents = cart.reduce((sum, item) => sum + Math.round(item.unitPrice*100)*item.quantity, 0);
+        const subtotal = cents/100;
+        const gstTax = Math.round(cents * 18 / 10000);
         const shipping = subtotal > 2500 || subtotal === 0 ? 0 : 150;
         const total = subtotal + gstTax + shipping;
         const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -257,23 +254,24 @@ export default function Services({ inks, papers, stockHistorySeed }) {
         return { subtotal, gstTax, shipping, total, totalItems };
     }, [cart]);
 
-    const handleConfirmPurchase = () => {
-        if (cart.length === 0) return;
-
-        const purchaseRecord = {
-            orderId: 'PO-INK-' + Math.floor(100000 + Math.random() * 900000),
-            date: new Date().toISOString(),
-            items: cart,
-            subtotal: cartTotals.subtotal,
-            tax: cartTotals.gstTax,
-            total: cartTotals.total,
-        };
-
-        logInkPurchase(purchaseRecord);
-        setOrderConfirmedModal(purchaseRecord);
-        setCart([]);
-        setCartDrawerOpen(false);
-        showToast(`Purchase Confirmed! Order #${purchaseRecord.orderId} processed.`);
+    const handleConfirmPurchase = async () => {
+        if (!cart.length || saving) return;
+        setSaving(true);
+        try {
+            const record=await api.post('/ink-purchases',{orderId:invoiceId.current ??= 'PO-INK-'+crypto.randomUUID(),items:cart});
+            invoiceId.current=null;
+            setInkPurchaseHistory(prev=>[record,...prev]);
+            setProducts(prev=>prev.map(ink=>{
+                const line=record.updated.find(i=>i.id===ink.id);
+                return line?{...ink,...line}:ink;
+            }));
+            setInkPrices({});
+            setOrderConfirmedModal(record);
+            setCart([]);
+            setCartDrawerOpen(false);
+            showToast('Purchase confirmed.');
+        }catch(error){showToast(error.message);}
+        finally{setSaving(false);}
     };
 
     return (
@@ -472,6 +470,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                 {/* =========================================================
                    VIEW 1: OVERVIEW TILES (3 SERVICES CARDS)
                    ========================================================= */}
+                {activeTab==='overview' && <Products rows={products} setRows={setProducts}/>}
                 {activeTab === 'overview' && (
                     <div className="svc-cards-grid">
                         {/* Service Card 1: Stock Dashboard */}
@@ -538,7 +537,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                                         </div>
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">Process Formulations:</span>
-                                            <span className="svc-meta-value">CMYK, Spot & UV</span>
+                                            <span className="svc-meta-value">{[...new Set(inks.map(i=>i.type).filter(Boolean))].join(', ')||'—'}</span>
                                         </div>
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">Cart Items:</span>
@@ -586,7 +585,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                                         </div>
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">GSM Range:</span>
-                                            <span className="svc-meta-value">240 GSM – 2.0 mm</span>
+                                            <span className="svc-meta-value">{[...new Set(papers.map(p=>p.gsm).filter(Boolean))].join(', ')||'—'}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -830,7 +829,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                                         <option value="General">General</option>
                                     </select>
 
-                                    <button className="svc-btn-add-stock" onClick={() => setAddStockModalOpen(true)}>
+                                    <button className="svc-btn-add-stock" onClick={() => {stockSubmission.current=crypto.randomUUID();setAddStockModalOpen(true);}}>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="16" height="16">
                                             <line x1="12" y1="5" x2="12" y2="19" />
                                             <line x1="5" y1="12" x2="19" y2="12" />
@@ -872,7 +871,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                                                     </td>
                                                     <td className="svc-qty-added">+{row.quantity}</td>
                                                     <td style={{ fontFamily: 'var(--svc-font-mono)' }}>₹{row.unitPrice}</td>
-                                                    <td className="svc-val-added">+₹{row.totalValue.toLocaleString('en-IN')}</td>
+                                                    <td className="svc-val-added">{row.type} ₹{row.totalValue.toLocaleString('en-IN')}</td>
                                                     <td style={{ color: '#aaa9a4', fontSize: '12.5px' }}>{row.notes || '—'}</td>
                                                 </tr>
                                             ))
@@ -932,9 +931,10 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                         {inkView === 'inks' ? (
 
                         <div className="svc-ink-grid">
+                            {!inks.length && <p>No inks configured. Add ink in Services.</p>}
                             {inks.map((ink) => {
                                 const currentQty = inkQuantities[ink.id] || 1;
-                                const currentPrice = inkPrices[ink.id] || ink.basePrice;
+                                const currentPrice = inkPrices[ink.id] ?? ink.basePrice;
                                 const totalCost = currentQty * currentPrice;
                                 const isAdded = addedFeedback[ink.id];
 
@@ -1104,6 +1104,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                         </div>
 
                         <div className="svc-paper-grid">
+                            {!papers.length && <p>No paper configured.</p>}
                             {papers.map((paper) => (
                                 <div className="svc-paper-card" key={paper.id}>
                                     <div>
@@ -1126,7 +1127,13 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                                         </div>
                                         <button
                                             className="svc-card-action-btn"
-                                            onClick={() => showToast(`Replenishment request logged for ${paper.name}`)}
+                                            onClick={async()=>{
+                                                try{
+                                                    const row=await api.post('/stock-history',{itemName:paper.name,category:'Paper',quantity:1,type:'REQUEST',notes:'Replenishment requested'});
+                                                    setStockHistory(prev=>[{...row,cardTitle:row.itemName,date:new Date(row.createdAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}),totalValue:0},...prev]);
+                                                    showToast('Replenishment request logged for '+paper.name);
+                                                }catch(error){showToast(error.message);}
+                                            }}
                                         >
                                             <span>Request Ream Order</span>
                                         </button>
@@ -1343,7 +1350,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                                     <input
                                         type="number"
                                         min="1"
-                                        step="0.5"
+                                        step="0.01"
                                         className="svc-form-input"
                                         placeholder="e.g. 45"
                                         value={addStockForm.unitPrice}
@@ -1356,7 +1363,7 @@ export default function Services({ inks, papers, stockHistorySeed }) {
                             {addStockForm.quantity && addStockForm.unitPrice && (
                                 <div style={{ background: 'rgba(74, 222, 128, 0.1)', border: '1px solid rgba(74, 222, 128, 0.3)', borderRadius: 10, padding: '10px 14px', marginBottom: 16 }}>
                                     <span style={{ fontSize: '13px', color: '#4ade80' }}>
-                                        Added Investment Value: <strong>+₹{(parseInt(addStockForm.quantity, 10) * parseFloat(addStockForm.unitPrice)).toLocaleString('en-IN')}</strong>
+                                        Added Investment Value: <strong>+₹{(Number(addStockForm.quantity) * parseFloat(addStockForm.unitPrice)).toLocaleString('en-IN')}</strong>
                                     </span>
                                 </div>
                             )}

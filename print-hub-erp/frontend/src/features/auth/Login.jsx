@@ -31,7 +31,7 @@ function Login() {
             await authService.login({ email: email.trim(), password });
             const routes = ['/dashboard', '/orders', '/services', '/settings', '/wedding-cards'];
             const target = routes.includes(state?.from) ? state.from : '/wedding-cards';
-            navigate(target, { replace: true });
+            navigate(target, { replace: true, state: state?.orderCardId == null ? null : { orderCardId: state.orderCardId } });
         } catch (err) {
             setLoginError(err?.message || 'Invalid email or password.');
         } finally {

@@ -15,7 +15,7 @@ export const resourceController = kind => ({
     create: handle(async (req, res) => res.status(201).json(record(await resourceService.create(kind, req.body)))),
     update: handle(async (req, res) => res.json(record(await resourceService.update(kind, Number(req.params.id), req.body)))),
     remove: handle(async (req, res) => {
-        await resourceService.remove(kind, Number(req.params.id));
+        await resourceService.remove(kind, Number(req.params.id), req.query.version);
         res.sendStatus(204);
     }),
 });

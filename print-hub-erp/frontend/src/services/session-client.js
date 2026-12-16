@@ -5,6 +5,7 @@ const messages = new Map([
     ['UNAUTHORIZED', 'Session expired. Sign in again.'],
     ['FORBIDDEN', 'Insufficient permissions.'],
     ['VALIDATION_ERROR', 'Check the values you entered.'],
+    ['NOT_FOUND', 'Record changed or unavailable. Refresh and try again.'],
     ['CONFLICT', 'A record with this value already exists.'],
     ['LAST_ADMIN', 'Keep at least one active administrator.'],
     ['CURRENT_PASSWORD', 'Current password is incorrect.'],

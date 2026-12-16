@@ -129,3 +129,139 @@ test('login throttling counts normalized identities without blocking another emp
     assert.equal((await call('POST', '/auth/login', { body: account })).status, 429);
     await login(accounts.USER);
 });
+
+test('shared print workflow computes totals, protects completion and reconciles the dashboard',async()=>{
+    const a=await login(),b=await login(accounts.USER);
+    const {day}=await import('../src/services/financial.js');
+    const dateOrdered=day(new Date());
+    const callAs=(method,path,body,staff=b)=>call(method,path,{...staff,body});
+    const stats=async()=> (await call('GET','/reference/dashboard',a)).data.timeframes['7d'].points.at(-1);
+    const before=await stats();
+    const customer=(await callAs('POST','/customers',{name:'Buyer'})).data;
+    const card=(await callAs('POST','/wedding-cards',{title:'Personalized',priceFrom:12,stock:4})).data;
+    assert.equal(card.stock,4);
+    assert.equal((await callAs('PUT','/wedding-cards/'+card.id,{stock:7,previousStock:4})).status,200);
+    assert.equal((await callAs('PUT','/wedding-cards/'+card.id,{stock:8,previousStock:4})).status,404);
+    const print={cardId:card.id,cardTitle:card.title,quantity:12,colorType:'multi',agreedPrice:12.5,advanceAmount:30,dateOrdered,
+        expectedDeliveryDate:dateOrdered,description:'Full print',attachmentName:'proof.pdf'};
+    const created=await callAs('POST','/print-orders',{submissionId:randomUUID(),print,customerId:customer.id});
+    assert.equal(created.status,200);
+    const id=created.data.id;
+    assert.equal(created.data.remainingAmount,120);
+    assert.equal(created.data.customer.name,'Buyer');
+    const save=(row,changes)=>callAs('PUT','/print-orders/'+id,{version:row.version,...changes});
+    assert.equal((await save(created.data,{complete:true})).status,400);
+    const edited=await save(created.data,{print:{...print,quantity:14},customerId:customer.id});
+    assert.equal(edited.data.totalAmount,175);
+    assert.equal((await save(created.data,{status:'Ready'})).status,404);
+    const staged=await save(edited.data,{status:'Paid & Complete'});
+    assert.equal(staged.data.completedAt,null);
+    const done=await save(staged.data,{complete:true});
+    assert.ok(done.data.completedAt);
+    assert.equal(done.data.remainingAmount,0);
+    const shared=(await call('GET','/reference/orders',a)).data.records.find(o=>o.id===id);
+    assert.deepEqual(shared,done.data);
+    const path='/wedding-cards/'+card.id;
+    assert.equal((await call('DELETE',path,b)).status,403);
+    assert.equal((await callAs('PUT',path,{isActive:false})).status,403);
+    assert.equal((await call('DELETE',path,a)).status,204);
+    assert.equal((await call('DELETE',path,a)).status,404);
+    assert.equal((await callAs('PUT',path,{stock:1,previousStock:7})).status,404);
+    assert.equal((await call('GET',path,a)).data.isActive,false);
+    assert.deepEqual((await call('GET','/reference/orders',a)).data.records.find(o=>o.id===id),done.data);
+    const after=await stats();
+    assert.equal(after.revenue-before.revenue,175);
+    assert.equal(after.invested-before.invested,84);
+    assert.equal(after.volume-before.volume,1);
+});
+test('ink purchase updates shared stock and pricing once and rolls back invalid lines',async()=>{
+    const a=await login(),b=await login(accounts.USER);
+    const ink=(await call('POST','/services',{...b,body:{category:'Ink',name:'Ink test',basePrice:99,stock:3}})).data;
+    const body={orderId:randomUUID(),items:[{id:ink.id,name:ink.name,quantity:2,unitPrice:100}]};
+    const buy=body=>call('POST','/ink-purchases',{...b,body});
+    assert.equal((await buy(body)).data.total,386);
+    assert.equal((await buy(body)).status,409);
+    assert.equal((await buy({...body,orderId:randomUUID(),items:[...body.items,{...body.items[0],id:999999}]})).status,404);
+    const ref=(await call('GET','/reference/services',a)).data;
+    assert.equal(ref.inks.find(i=>i.id===ink.id).stockKg,5);
+    assert.equal(ref.inks.find(i=>i.id===ink.id).basePrice,100);
+    assert.equal(ref.purchases.filter(p=>p.orderId===body.orderId).length,1);
+});
+test('shared shop and explicit imports require admin and reject duplicate browser records',async()=>{
+    const a=await login(),b=await login(accounts.USER);
+    const shop={name:'Print test',phone:'123',address:'Test'};
+    assert.equal((await call('PUT','/settings/shop',{...b,body:shop})).status,403);
+    assert.equal((await call('PUT','/settings/shop',{...a,body:shop})).status,200);
+    assert.equal((await call('GET','/settings/shop',b)).data.shop.name,shop.name);
+    const record={id:'sh-101',cardTitle:'Stock',category:'Test',quantity:2,unitPrice:5,date:'2026-12-01'};
+    const send=staff=>call('POST','/legacy',{...staff,body:{kind:'stock',record}});
+    assert.equal((await send(a)).status,400);
+    record.id='sh-'+Date.now();
+    assert.equal((await send(b)).status,403);
+    assert.equal((await send(a)).status,200);
+    assert.equal((await send(a)).status,409);
+});
+
+test('legacy completed order and invoice imports are idempotent and retain original dates',async()=>{
+    const admin=await login();
+    const date='2025-01-01T12:00:00.000Z';
+    const order={id:'ord-'+Date.now(),createdAt:date,completedAt:date,cardTitle:'Old job',quantity:3,colorType:'multi',
+        agreedPrice:21,advanceAmount:10,dateOrdered:'2025-01-01',attachmentName:'original.pdf',status:'Paid & Complete'};
+    const invoice={orderId:'PO-INK-123456',date,items:[{id:'ink-orange',name:'Orange',quantity:1,unitPrice:300}]};
+    for(const [kind,record] of [['orders',order],['ink',invoice]]){
+        const send=()=>call('POST','/legacy',{...admin,body:{kind,record}});
+        assert.equal((await send()).status,200);
+        assert.equal((await send()).status,409);
+    }
+    const imported=(await call('GET','/reference/orders',admin)).data.records.find(o=>o.cardTitle===order.cardTitle);
+    assert.equal(imported.completedAt,date);
+    assert.equal(imported.attachmentName,order.attachmentName);
+    assert.equal(imported.totalAmount,63);
+    assert.equal(imported.remainingAmount,0);
+    assert.equal((await prisma.inkPurchase.findUnique({where:{orderId:invoice.orderId}})).date.toISOString(),date);
+});
+
+test('exact prices, retry keys, terminal states and customer snapshots survive concurrent writes',async()=>{
+    const admin=await login(), staff=await login(accounts.USER);
+    const customer=await prisma.customer.create({data:{name:'Original'}});
+    const card=await prisma.weddingCard.create({data:{title:'Precision',stock:2}});
+    const print={cardId:card.id,cardTitle:card.title,dateOrdered:'2026-01-01',colorType:'single',quantity:3,agreedPrice:0.1,advanceAmount:0.2};
+    const submit=(submissionId,changes={})=>call('POST','/print-orders',{...staff,body:{submissionId,customerId:customer.id,print:{...print,...changes}}});
+    for(const change of [{quantity:0},{quantity:1.5},{agreedPrice:-1},{agreedPrice:0.001},{advanceAmount:0.31},
+        {dateOrdered:'2026-02-29'},{expectedDeliveryDate:'2025-12-31'},{status:'Ready'}])
+        assert.equal((await submit(randomUUID(),change)).status,400);
+    const key=randomUUID();
+    const pair=await Promise.all([submit(key),submit(key)]);
+    assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+    const first=pair.find(r=>r.status===200).data;
+    assert.equal(first.totalAmount,0.3);
+    assert.equal(first.remainingAmount,0.1);
+    const second=(await submit(randomUUID())).data;
+    assert.notEqual(first.orderNo,second.orderNo);
+    assert.equal((await submit(randomUUID(),{agreedPrice:0,advanceAmount:0})).data.totalAmount,0);
+    await call('PUT','/customers/'+customer.id,{...staff,body:{name:'Changed'}});
+    assert.equal((await call('DELETE','/customers/'+customer.id,staff)).status,200);
+    const update=(row,changes)=>call('PUT','/print-orders/'+row.id,{...staff,body:{version:row.version,...changes}});
+    const staged=(await update(first,{status:'Paid & Complete'})).data;
+    assert.equal(staged.customer.name,'Original');
+    const attempts=await Promise.all([update(staged,{complete:true}),update(staged,{complete:true})]);
+    assert.equal(attempts.filter(r=>r.status===200).length,1);
+    assert.equal((await call('DELETE','/orders/'+first.id,admin)).status,404);
+    assert.equal((await call('DELETE','/orders/'+second.id,admin)).status,204);
+    assert.equal((await update(second,{status:'Printing'})).status,400);
+    assert.equal((await prisma.order.findUnique({where:{id:second.id}})).status,'CANCELLED');
+    assert.equal((await prisma.weddingCard.findUnique({where:{id:card.id}})).stock,2);
+});
+
+test('stock submissions and simultaneous adjustments cannot duplicate history',async()=>{
+    const user=await login(accounts.USER);
+    const body={submissionId:randomUUID(),type:'IN',itemName:'Single entry',quantity:1,unitPrice:0.29};
+    const post=()=>call('POST','/stock-history',{...user,body});
+    assert.deepEqual((await Promise.all([post(),post()])).map(r=>r.status).sort(),[201,409]);
+    const card=await prisma.weddingCard.create({data:{title:'Race',stock:2}});
+    const adjust=stock=>call('PUT','/wedding-cards/'+card.id,{...user,body:{stock,previousStock:2,version:card.updatedAt}});
+    assert.deepEqual((await Promise.all([adjust(4),adjust(6)])).map(r=>r.status).sort(),[200,404]);
+    assert.equal(await prisma.stockHistory.count({where:{cardId:card.id}}),1);
+    assert.equal((await adjust(-1)).status,400);
+    assert.equal((await call('PUT','/wedding-cards/'+card.id,{...user,body:{stock:10}})).status,400);
+});

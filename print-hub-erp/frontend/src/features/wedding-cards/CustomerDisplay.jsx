@@ -9,7 +9,7 @@ import useScrollReveal from './useScrollReveal';
 import UnlockCounter from './UnlockCounter';
 import './WeddingCards.css';
 
-function CustomerCatalog({ presentation, onExit }) {
+function CustomerCatalog({ presentation, onExit, onOrder }) {
     const [category, setCategory] = useState('All');
     const { cards, gallery } = presentation;
     const categories = ['All', ...new Set(cards.map(card => card.category).filter(Boolean))];
@@ -38,6 +38,16 @@ function CustomerCatalog({ presentation, onExit }) {
                     <div className="wc-card-body">
                         <h3 className="wc-card-title">{card.title}</h3>
                         <p className="wc-card-desc">{card.description || 'No description provided.'}</p>
+                        <div className="wc-card-customer-actions">
+                            <button className="wc-btn-order" onClick={() => onOrder(card.id)}>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                    <circle cx="9" cy="21" r="1" />
+                                    <circle cx="20" cy="21" r="1" />
+                                    <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+                                </svg>
+                                Order Now
+                            </button>
+                        </div>
                     </div>
                 </article>)}</div>
         </main>
@@ -105,7 +115,9 @@ export default function CustomerDisplay({ unlocking = false }) {
     return <div className="wc-page">
         <WeddingCeremonyScene className="wc-scene-canvas" />
         <div className="wc-scene-fade" aria-hidden="true" />
-        {presentation && <CustomerCatalog presentation={presentation} onExit={() => navigate('/wedding-cards/unlock')} />}
+        {presentation && <CustomerCatalog presentation={presentation}
+            onOrder={orderCardId => navigate('/wedding-cards/unlock', { state: { orderCardId } })}
+            onExit={() => navigate('/wedding-cards/unlock')} />}
         {unlocking ? <UnlockCounter onClose={presentation ? () => navigate('/wedding-cards/display', { replace: true }) : undefined} />
             : !presentation && <div role="status" className="session-loading">Checking display access…</div>}
     </div>;

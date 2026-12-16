@@ -16,7 +16,8 @@ export const pinSchema = z.string().regex(/^\d{4}$/);
 export const presentation = z.object({ pin: pinSchema, cards: z.array(z.object({
     id: z.union([z.number().int(), z.string().max(100)]), title: z.string().min(1).max(250),
     category: z.string().max(120), description: z.string().max(4000), image,
-}).strict()).min(1).max(250), gallery: z.array(image.min(1)).max(7).optional() }).strict();
+ }).strict()).max(250), gallery: z.array(image.min(1)).max(7).optional() }).strict()
+    .refine(value => value.cards.length > 0 || value.gallery?.length > 0, 'Select at least one preview.');
 
 function discard(hash) {
     const entry = presentations.get(hash);

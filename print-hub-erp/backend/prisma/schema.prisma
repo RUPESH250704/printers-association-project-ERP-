@@ -57,6 +57,7 @@ model Settings {
   updatedAt DateTime @updatedAt
 }
 model Customer {
+  isActive Boolean @default(true)
   id Int @id @default(autoincrement())
   name String
   email String?
@@ -69,9 +70,12 @@ model Customer {
 }
 model Order {
   id Int @id @default(autoincrement())
+  print Json?
+  completedAt DateTime?
   orderNo String @unique
   status OrderStatus @default(PENDING)
-  total Float @default(0)
+  total Decimal @default(0) @db.Decimal(16, 2) @map("totalExact")
+  legacyTotal Float @map("total") @ignore @default(0)
   customerId Int?
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items OrderItem[]
@@ -81,6 +85,10 @@ model Order {
   updatedAt DateTime @updatedAt
   @@index([customerId])
   @@index([status])
+  submissionId String? @unique
+  customerSnapshot Json?
+  agreedPrice Decimal? @db.Decimal(16, 2)
+  advanceAmount Decimal? @db.Decimal(16, 2)
 }
 model OrderItem {
   id Int @id @default(autoincrement())
@@ -88,36 +96,75 @@ model OrderItem {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   description String
   quantity Int
-  unitPrice Float
-  total Float
+  unitPrice Decimal @db.Decimal(16, 2) @map("unitPriceExact")
+  legacyUnitprice Float @map("unitPrice") @ignore @default(0)
+  total Decimal @db.Decimal(16, 2) @map("totalExact")
+  legacyTotal Float @map("total") @ignore @default(0)
 }
+model InkPurchase {
+  orderId String @id
+  date DateTime @default(now())
+  items Json
+  subtotal Decimal @db.Decimal(16, 2) @map("subtotalExact")
+  legacySubtotal Float @map("subtotal") @ignore @default(0)
+  tax Decimal @db.Decimal(16, 2) @map("taxExact")
+  legacyTax Float @map("tax") @ignore @default(0)
+  shipping Decimal @db.Decimal(16, 2) @map("shippingExact")
+  legacyShipping Float @map("shipping") @ignore @default(0)
+  total Decimal @db.Decimal(16, 2) @map("totalExact")
+  legacyTotal Float @map("total") @ignore @default(0)
+}
+
+model Shop {
+  id Int @id @default(1)
+  name String
+  phone String?
+  address String?
+}
+
 model Service {
+  details Json?
+  stock Int @default(0)
   id Int @id @default(autoincrement())
   name String
   category String?
   description String?
-  basePrice Float?
+  basePrice Decimal? @db.Decimal(16, 2) @map("basePriceExact")
+  legacyBaseprice Float? @map("basePrice") @ignore
   imageUrl String?
   isActive Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  submissionId String? @unique
 }
 model StockHistory {
   id Int @id @default(autoincrement())
+  legacyId String? @unique
+  cardId Int?
+  unitPrice Decimal @default(0) @db.Decimal(16, 2) @map("unitPriceExact")
+  legacyUnitprice Float @map("unitPrice") @ignore @default(0)
+  category String?
   itemName String
   quantity Int
   type String
   notes String?
   createdAt DateTime @default(now())
+  submissionId String? @unique
+  card WeddingCard? @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  @@index([cardId])
 }
 model WeddingCard {
   id Int @id @default(autoincrement())
+  stock Int @default(0)
   title String
   description String?
   imageUrl String?
-  priceFrom Float?
+  priceFrom Decimal? @db.Decimal(16, 2) @map("priceFromExact")
+  legacyPricefrom Float? @map("priceFrom") @ignore
   category String?
   isActive Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  submissionId String? @unique
+  history StockHistory[]
 }
