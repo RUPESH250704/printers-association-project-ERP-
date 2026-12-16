@@ -12,6 +12,7 @@ const TIMEFRAME_OPTIONS = [
 
 function Dashboard({ timeframes }) {
     const navigate = useNavigate();
+    const [loadedAt] = useState(() => new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}));
     const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
     const [timeframeDropdownOpen, setTimeframeDropdownOpen] = useState(false);
     const [selectedTimeframe, setSelectedTimeframe] = useState('30d');
@@ -64,6 +65,7 @@ function Dashboard({ timeframes }) {
         return Math.max(1,highestVal) * 1.15; // 15% top headroom
     }, [chartPoints]);
 
+    const minVal = Math.min(0,...chartPoints.map(p=>p.revenue))*1.15;
     const maxVolume = useMemo(() => {
         return Math.max(1,...chartPoints.map((p) => p.volume)) * 1.35;
     }, [chartPoints]);
@@ -73,8 +75,8 @@ function Dashboard({ timeframes }) {
         const count = chartPoints.length;
         return chartPoints.map((pt, idx) => {
             const x = padding.left + (idx / (count - 1)) * chartAreaWidth;
-            const yRevenue = padding.top + (1 - pt.revenue / maxVal) * chartAreaHeight;
-            const yInvested = padding.top + (1 - pt.invested / maxVal) * chartAreaHeight;
+            const yRevenue = padding.top + (1 - (pt.revenue-minVal) / (maxVal-minVal)) * chartAreaHeight;
+            const yInvested = padding.top + (1 - (pt.invested-minVal) / (maxVal-minVal)) * chartAreaHeight;
             const barHeight = (pt.volume / maxVolume) * (chartAreaHeight * 0.7);
             const yBar = padding.top + chartAreaHeight - barHeight;
             return {
@@ -87,7 +89,7 @@ function Dashboard({ timeframes }) {
                 index: idx,
             };
         });
-    }, [chartPoints, maxVal, maxVolume, chartAreaWidth, chartAreaHeight, padding]);
+    }, [chartPoints, minVal, maxVal, maxVolume, chartAreaWidth, chartAreaHeight, padding]);
 
     // Helper to generate smooth cubic bezier path (stable reference)
     const generateSmoothPath = useCallback((pts, key) => {
@@ -308,7 +310,7 @@ function Dashboard({ timeframes }) {
                                 <circle cx="12" cy="12" r="10" />
                                 <polyline points="12 6 12 12 16 14" />
                             </svg>
-                            Updated 2 mins ago
+                            Loaded at {loadedAt}
                         </span>
                     </div>
                 </div>
@@ -332,7 +334,7 @@ function Dashboard({ timeframes }) {
                                         ⊕
                                     </span>
                                 </div>
-                                <p className="ph-card-subtitle">Invested capital vs. revenue generated</p>
+                                <p className="ph-card-subtitle">Recorded purchases vs. net collections</p>
                             </div>
 
                             <div className="ph-chart-controls">
@@ -348,7 +350,7 @@ function Dashboard({ timeframes }) {
                                     </div>
                                     <div className="ph-legend-item">
                                         <span className="ph-legend-dot revenue" />
-                                        <span className="ph-legend-label">Revenue</span>
+                                        <span className="ph-legend-label">Collections</span>
                                     </div>
                                 </div>
 
@@ -509,7 +511,7 @@ function Dashboard({ timeframes }) {
                                     <div className="ph-tooltip-body">
                                         <div className="ph-tooltip-row">
                                             <span className="ph-tooltip-bullet revenue" />
-                                            <span className="ph-tooltip-label">Revenue:</span>
+                                            <span className="ph-tooltip-label">Collections:</span>
                                             <span className="ph-tooltip-val revenue">
                                                 ₹{activePoint.revenue.toLocaleString('en-IN')}
                                             </span>
@@ -523,10 +525,9 @@ function Dashboard({ timeframes }) {
                                         </div>
                                         <div className="ph-tooltip-divider" />
                                         <div className="ph-tooltip-row net">
-                                            <span className="ph-tooltip-label">Net Return:</span>
+                                            <span className="ph-tooltip-label">Difference:</span>
                                             <span className="ph-tooltip-val net">
-                                                ₹{(activePoint.revenue - activePoint.invested).toLocaleString('en-IN')} (
-                                                {activePoint.invested ? Math.round(((activePoint.revenue - activePoint.invested) / activePoint.invested) * 100) : "—"}% ROI)
+                                                ₹{(activePoint.revenue - activePoint.invested).toLocaleString('en-IN')}
                                             </span>
                                         </div>
                                     </div>
@@ -538,7 +539,7 @@ function Dashboard({ timeframes }) {
                     {/* Bento Cell 2: Total Revenue Stat Tile */}
                     <div className="ph-bento-card ph-stat-tile ph-stat-revenue">
                         <div className="ph-stat-top">
-                            <span className="ph-stat-label">Total Revenue</span>
+                            <span className="ph-stat-label">Net Collections</span>
                             <div className="ph-stat-icon-wrap" title="Revenue Metric">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                     <line x1="12" y1="1" x2="12" y2="23" />

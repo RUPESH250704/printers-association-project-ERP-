@@ -16,3 +16,16 @@ yarn-error.log*
 *.sw?
 frontend/node_modules/
 frontend/dist/
+
+# Private uploads, encrypted recovery sets and operator exports
+**/private-uploads/
+**/uploads/
+**/backups/
+**/exports/
+*.dump
+*.backup
+*.sql.gz
+*.erpenc
+*.csv
+*.pdf
+*.pgpass

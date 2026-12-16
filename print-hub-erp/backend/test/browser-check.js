@@ -10,6 +10,7 @@ import { fixture } from './fixture.js';
 
 const require = createRequire(import.meta.url);
 const dist = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+let liveStorage;
 let uploadRoot, origin, server, browser, prisma, accounts;
 
 before(async () => {
@@ -24,6 +25,9 @@ before(async () => {
     uploadRoot=process.env.ERP_TEST_UPLOAD_ROOT;
     ({ prisma, accounts } = await fixture());
     const { default: api } = await import('../src/app.js');
+    if(process.env.ERP_LIVE_STORAGE_DB===process.env.ERP_TEST_DB){
+        liveStorage=await (await import('./live-storage.js')).connectTestBucket();
+    }
     site.use((req, res, next) => req.path.startsWith('/api/') ? api(req, res, next) : next());
     site.use(express.static(dist));
     site.get('*', (req, res) => res.sendFile('index.html', { root: dist }));
@@ -34,6 +38,7 @@ after(async () => {
     await browser?.close();
     if (server) await new Promise(resolve => server.close(resolve));
     await prisma?.$disconnect();
+    await liveStorage?.verifyAndClean();
 });
 
 async function openCounter(t) {
@@ -335,9 +340,15 @@ test('failed order stays open, then edits and payment survive signout, storage c
     await page.locator('[name=advanceAmount]').fill('100');
     await page.locator('[name=expectedDeliveryDate]').fill('2035-01-01');
     await page.locator('[name=description]').fill('Persistence proof');
-    await page.locator('.wc-order-modal input[type=file]').setInputFiles({name:'job.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nfixture\n%%EOF')});
+    const sheet=await context.newPage();
+    await sheet.setContent('<h1>Print proof</h1><p>Royal Elegance Invite</p>');
+    const pdf=await sheet.pdf({format:'A4'});
+    await sheet.close();
+    await page.locator('.wc-order-modal input[type=file]').setInputFiles({name:'job.pdf',mimeType:'application/pdf',buffer:pdf});
     await page.route('**/api/print-orders',route=>route.fulfill({status:503,json:{}}),{times:1});
+    const uploaded=page.waitForResponse(r=>r.url().endsWith('/api/upload/document'));
     await page.locator('.wc-btn-order-submit').click();
+    assert.equal((await uploaded).status(),201);
     await page.locator('.wc-toast').filter({hasText:'service'}).waitFor();
     assert.equal(await page.locator('.wc-order-modal').count(),1);
     await page.locator('.wc-btn-order-submit').click();
@@ -350,6 +361,7 @@ test('failed order stays open, then edits and payment survive signout, storage c
     assert.equal(await page.locator('.ord-advance-cell').first().innerText(),'₹100');
     assert.equal(await page.locator('.ord-remaining-cell').first().innerText(),'₹485');
     await page.locator('.ord-status-select').first().selectOption('Paid & Complete');
+    await page.getByLabel('Final payment method').first().selectOption('Cash');
     await page.locator('.ord-btn-confirm').first().click();
     await page.locator('.ord-btn-confirm').waitFor({state:'detached'});
     await page.goto(origin+'/dashboard');
@@ -374,7 +386,9 @@ test('failed order stays open, then edits and payment survive signout, storage c
     await other.getByText(/Persistence proof/).first().waitFor();
     const downloaded=other.waitForEvent('download');
     await other.getByText('job.pdf',{exact:true}).click();
-    assert.equal((await downloaded).suggestedFilename(),'job.pdf');
+    const received=await downloaded;
+    assert.equal(received.suggestedFilename(),'job.pdf');
+    assert.ok((await readFile(await received.path())).equals(pdf));
 });
 
 test('stock additions and ink invoices persist after reload',async t=>{
@@ -478,6 +492,11 @@ test('empty catalogue, private carousel, manual PIN entry and persisted card CRU
     await enter(accounts.ADMIN.pin);
     await page.locator('.wc-badge-customer').waitFor();
     await page.waitForFunction(()=>[...document.querySelectorAll('.wc-hero-carousel-container img')].filter(i=>i.naturalWidth).length===7);
+    await page.locator('.wc-hero-carousel-container').click();
+    const preview=page.getByAltText('Selected Wedding Card');
+    await preview.waitFor();
+    await preview.locator('..').locator('button').click();
+    await preview.waitFor({state:'detached'});
     await page.locator('.wc-btn-admin-mode').click();
     await enter(accounts.ADMIN.pin);
     await page.locator('.wc-btn-add').click();
@@ -588,4 +607,405 @@ test('invalid prices, double click, competing employee edit and administrator ca
     const retained=await prisma.order.findUniqueOrThrow({where:{id:order.id}});
     assert.equal(retained.status,'CANCELLED');
     assert.equal(retained.total.toFixed(2),'0.50');
+});
+
+test('staff billing, overdue balances, reversal, invoice printing, report exports and inventory thresholds',async t=>{
+    const {page}=await openCounter(t);
+    const {day}=await import('../src/services/financial.js');
+    const today=day(new Date()),yesterday=day(Date.now()-86400000);
+    const buyer=await prisma.customer.create({data:{name:'Billing buyer',phone:'12345'}});
+    await prisma.shop.upsert({where:{id:1},create:{name:'Invoice shop'},update:{name:'Invoice shop'}});
+    const card=await prisma.weddingCard.create({data:{title:'Billing design',stock:3,priceFrom:25}});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.name));
+    page.on('response',r=>{if(r.status()>=400 && r.url().includes('/api/'))console.log('Browser API',r.request().method(),new URL(r.url()).pathname,r.status());});
+    const button=(name,root=page)=>root.getByRole('button',{name,exact:true});
+    await page.goto(origin+'/wedding-cards');
+    await login(page,'ADMIN');
+    await button('Order Now',page.locator('.wc-card').filter({hasText:card.title})).click();
+    const modal=page.locator('.wc-order-modal');
+    await modal.locator('[name=customerId]').selectOption(String(buyer.id));
+    await modal.locator('[name=quantity]').fill('4');
+    await modal.locator('[name=dateOrdered]').fill(yesterday);
+    await modal.locator('[name=expectedDeliveryDate]').fill(yesterday);
+    await modal.locator('[name=advanceAmount]').fill('10');
+    await modal.getByLabel('Advance method').selectOption('Cash');
+    await modal.locator('.wc-btn-order-submit').click();
+    await modal.waitFor({state:'detached'});
+    await page.goto(origin+'/orders');
+    await button('Deliveries').click();
+    await page.getByLabel('Filter records').selectOption('Overdue');
+    const panel=page.locator('.biz-panel');
+    await panel.locator('summary').filter({hasText:card.title}).waitFor();
+    await page.getByLabel('Filter records').selectOption('Due today');
+    assert.equal(await panel.locator('summary').filter({hasText:card.title}).count(),0);
+    await button('Outstanding').click();
+    await page.getByLabel('Search records').fill(buyer.name);
+    await panel.locator('summary').click();
+    async function pay(amount,method){
+        await button('Record payment').click();
+        await panel.locator('[name=amount]').fill(amount);
+        await panel.locator('[name=method]').selectOption(method);
+        const response=page.waitForResponse(r=>r.url().endsWith('/payments'));
+        await button('Save payment').dblclick();
+        assert.equal((await response).status(),200);
+        await button('Record payment').waitFor();
+    }
+    await pay('20','UPI');
+    await pay('30','Bank transfer');
+    await panel.getByText(/Outstanding ₹40.00/).waitFor();
+    assert.equal(await prisma.payment.count({where:{order:{customerId:buyer.id}}}),3);
+    page.once('dialog',dialog=>dialog.accept('Wrong amount'));
+    await button('Reverse').last().click();
+    await panel.getByText(/Outstanding ₹70.00/).waitFor();
+    await button('Generate invoice').click();
+    const doc=page.locator('.biz-document');
+    await doc.getByText('Balance at issue ₹70.00').waitFor();
+    await page.evaluate(()=>{window.addEventListener('beforeprint',()=>document.body.dataset.printed='yes',{once:true});});
+    await button('Print / Save PDF').click();
+    assert.equal(await page.locator('body').getAttribute('data-printed'),'yes');
+    await page.emulateMedia({media:'print'});
+    assert.equal(await page.locator('.ord-topbar').isVisible(),false);
+    assert.ok(await doc.isVisible());
+    assert.ok((await page.pdf({format:'A4'})).length>3000);
+    await page.emulateMedia({media:'screen'});
+    await button('Close').click();
+    await prisma.customer.update({where:{id:buyer.id},data:{name:'Updated buyer'}});
+    await prisma.shop.update({where:{id:1},data:{name:'Changed shop'}});
+    await page.reload();
+    await button('Invoices').click();
+    await panel.locator('button').filter({hasText:buyer.name}).click();
+    await doc.getByText('Invoice shop').waitFor();
+    await doc.getByText(buyer.name).waitFor();
+    await button('Close').click();
+    await button('Customers').click();
+    await page.getByLabel('Search records').fill('12345');
+    await page.getByLabel('Customer history').selectOption(String(buyer.id));
+    await panel.locator('summary').click();
+    await panel.getByText(/Reversal of/).waitFor();
+    await button('Reports').click();
+    for(const period of ['Daily','Weekly','Monthly']){
+        const fetched=page.waitForResponse(r=>r.url().includes('/api/reports?'));
+        await page.getByLabel('Report period').selectOption(period);
+        const values=await (await fetched).json();
+        await panel.getByText('Business report · '+values.from+' – '+values.to).waitFor();
+    }
+    await page.getByLabel('Report period').selectOption('Custom');
+    await panel.locator('input[type=date]').first().fill(yesterday);
+    await panel.getByText(card.title,{exact:true}).waitFor();
+    const receipts=await prisma.payment.aggregate({where:{paidOn:{gte:new Date(yesterday),lte:new Date(today)}},_sum:{amount:true}});
+    assert.equal(await panel.locator('dl div').filter({hasText:'Net collections'}).locator('dd').innerText(),
+        '₹'+Number(receipts._sum.amount).toLocaleString('en-IN',{minimumFractionDigits:2}));
+    const csv=page.waitForEvent('download');
+    await button('Export CSV').click();
+    assert.equal((await csv).suggestedFilename(),'sales-'+yesterday+'-'+today+'.csv');
+    await button('Print report').click();
+    await doc.getByText(card.title,{exact:true}).waitFor();
+    await button('Print / Save PDF').click();
+    await button('Close').click();
+    await button('Activity').click();
+    await panel.getByText(/Invoice generated/).first().waitFor();
+    await page.goto(origin+'/services');
+    await page.locator('summary').filter({hasText:'Stock alerts'}).click();
+    await page.getByLabel('Show all tracked items').check();
+    const stock=page.locator('.biz-panel form').filter({hasText:card.title});
+    await stock.locator('input').fill('4');
+    await button('Save minimum',stock).click();
+    await stock.filter({hasText:'Low stock'}).waitFor();
+    const other=(await openCounter(t)).page;
+    await other.goto(origin+'/services');
+    await login(other,'USER');
+    await other.locator('summary').filter({hasText:'Stock alerts'}).click();
+    await other.locator('.biz-panel form').filter({hasText:card.title}).waitFor();
+    assert.equal(await button('Save minimum',other).count(),0);
+    await other.goto(origin+'/orders');
+    await button('Outstanding',other).click();
+    await other.locator('.biz-panel summary').filter({hasText:card.title}).click();
+    assert.equal(await button('Activity',other).count(),0);
+    assert.equal(await button('Reverse',other).count(),0);
+    assert.ok(await button('Record payment',other).isVisible());
+    assert.deepEqual(errors,[]);
+});
+
+test('Phase 4 acceptance: settlement, dated orders, printed documents and physical stock', async t=>{
+    const {page}=await openCounter(t);
+    const {day}=await import('../src/services/financial.js');
+    const today=day(new Date()),past=day(Date.now()-86400000),future=day(Date.now()+86400000);
+    const folder=process.env.ERP_ACCEPTANCE_DIR||uploadRoot;
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.name));
+    page.on('console',m=>{if(m.type()==='error')console.log('Acceptance console',m.text().startsWith('Failed to load resource')?'Resource error':'Script error');});
+    page.on('requestfailed',r=>console.log('Acceptance failed',r.resourceType(),r.failure()?.errorText));
+    page.on('response',r=>{if(r.status()>=400)console.log('Acceptance response',r.status(),new URL(r.url()).pathname);});
+    const go=path=>page.goto(origin+path);
+    const btn=(name,scope=page)=>scope.getByRole('button',{name,exact:true});
+    const name='Acceptance Press',design='=Marigold invitation';
+    await go('/settings');
+    await login(page,'ADMIN');
+    for(const [section,value] of [['Shop settings','Lotus Print Studio'],['Manage customers',name]]){
+        const editor=page.locator('details.set-card').filter({hasText:section});
+        await editor.locator('summary').click();
+        await editor.locator('[name=name]').fill(value);
+        await editor.locator('[name=address]').fill('Test Street');
+        await editor.locator('[name=phone]').fill('0000000100');
+        await editor.locator('button').first().click();
+        await editor.getByRole('status').filter({hasText:/saved/i}).waitFor();
+    }
+    const customer=await prisma.customer.findFirstOrThrow({where:{name}});
+    await go('/wedding-cards');
+    await page.locator('.wc-btn-add').click();
+    const modal=page.locator('.wc-modal');
+    const fill=(field,value)=>modal.locator('[name='+field+']').fill(String(value));
+    for(const [key,value] of Object.entries({title:design,category:'Royal',price:100,stock:10}))await fill(key,value);
+    await modal.locator('[type=submit]').click();
+    await modal.waitFor({state:'detached'});
+    const card=page.locator('.wc-card').filter({hasText:design});
+    async function create(quantity,date,label){
+        await btn('Order Now',card).click();
+        await modal.locator('[name=customerId]').selectOption(String(customer.id));
+        await fill('quantity',quantity);
+        await fill('dateOrdered',date<today?past:today);
+        await fill('expectedDeliveryDate',date);
+        await fill('description',label);
+        await modal.locator('.wc-btn-order-submit').click();
+        await modal.waitFor({state:'detached'});
+        return prisma.order.findFirstOrThrow({where:{customerId:customer.id,notes:label}});
+    }
+    const main=await create(100,past,'Wedding invitations');
+    const partial=await create(20,today,'Family set');
+    const unpaid=await create(10,future,'Extra set');
+    const cancelled=await create(5,past,'Duplicate request');
+    await go('/orders');
+    const panel=page.locator('.biz-panel');
+    const row=o=>page.locator('details').filter({hasText:o.orderNo});
+    const tool=async label=>{await btn(label).click();await page.getByLabel('Search records').fill(name);};
+    await tool('Deliveries');
+    for(const [label,count] of [['Overdue',2],['Due today',1],['Upcoming',1]]){
+        await page.getByLabel('Filter records').selectOption(label);
+        assert.equal(await panel.locator('summary').count(),count);
+    }
+    await tool('Outstanding');
+    async function pay(order,value,method){
+        const target=row(order);
+        if(!await target.evaluate(el=>el.open))await target.locator('summary').click();
+        await btn('Record payment',target).click();
+        await target.locator('[name=amount]').fill(String(value));
+        await target.locator('[name=method]').selectOption(method);
+        const response=page.waitForResponse(r=>r.url().endsWith('/payments'));
+        await btn('Save payment',target).dblclick();
+        assert.equal((await response).status(),200);
+        await target.locator('[name=amount]').waitFor({state:'detached'});
+    }
+    await pay(main,3000,'Cash');
+    await pay(main,2000,'UPI');
+    await row(main).getByText(/Collected ₹5,000.00 · Due ₹5,000.00/).waitFor();
+    const receipts=()=>prisma.payment.findMany({where:{orderId:main.id},orderBy:{id:'asc'}}).then(list=>list.map(p=>Number(p.amount)));
+    assert.deepEqual(await receipts(),[3000,2000]);
+    await btn('Generate invoice',row(main)).click();
+    const doc=page.locator('.biz-document');
+    await doc.getByText('Balance at issue ₹5,000.00').waitFor();
+    const invoice=await prisma.invoice.findUniqueOrThrow({where:{orderId:main.id}});
+    const number='INV-'+String(invoice.id).padStart(6,'0');
+    assert.match(await doc.innerText(),new RegExp(number));
+    console.log('Acceptance invoice',number,main.orderNo);
+    const print=async file=>{
+        await btn('Print / Save PDF').click();
+        const pdf=await page.pdf({format:'A4',path:join(folder,file+'.pdf')});
+        assert.ok(pdf.length>3000);
+        await btn('Close').click();
+    };
+    await print('invoice');
+    await pay(main,5000,'Bank transfer');
+    await row(main).waitFor({state:'detached'});
+    assert.deepEqual(await receipts(),[3000,2000,5000]);
+    await pay(partial,500,'Card');
+    await btn('Outstanding').click();
+    await row(main).locator('summary').click();
+    await row(main).getByText(/Collected ₹10,000.00 · Due ₹0.00/).waitFor();
+    const tr=row(main).locator('xpath=ancestor::tr');
+    await tr.locator('.ord-status-select').selectOption('Paid & Complete');
+    await tr.locator('.ord-btn-confirm').click();
+    await row(main).waitFor({state:'detached'});
+    await row(cancelled).locator('summary').click();
+    page.once('dialog',d=>d.accept());
+    await btn('Cancel order',row(cancelled)).click();
+    await row(cancelled).waitFor({state:'detached'});
+    await page.reload();
+    await tool('Deliveries');
+    await page.getByLabel('Filter records').selectOption('Overdue');
+    assert.equal(await panel.locator('summary').count(),0);
+    await tool('Outstanding');
+    assert.equal(await panel.locator('summary').count(),2);
+    await panel.getByText(/Outstanding ₹2,500.00/).waitFor();
+    assert.match(await row(partial).innerText(),/1,500.00 due/);
+    assert.match(await row(unpaid).innerText(),/1,000.00 due/);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const profile=page.locator('.ord-btn-profile-circle');
+    assert.ok(await profile.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+    await profile.click();
+    await page.locator('.ord-profile-dropdown').waitFor();
+    await profile.click();
+    await tool('Customers');
+    await page.getByLabel('Customer history').selectOption(String(customer.id));
+    assert.equal(await panel.locator('summary').count(),4);
+    await panel.getByText(/Collected ₹10,500.00 · Outstanding ₹2,500.00/).waitFor();
+    await row(main).locator('summary').click();
+    assert.equal(await row(main).locator('p').filter({hasText:/Receipt/}).count(),3);
+    if(process.env.ERP_ACCEPTANCE_DIR)await page.screenshot({path:join(folder,'history.png')});
+    await btn('Invoices').click();
+    await panel.getByText(new RegExp(number)).click();
+    await doc.getByText('Balance at issue ₹5,000.00').waitFor();
+    assert.ok(await doc.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    assert.ok(await doc.locator('tbody td').last().evaluate(el=>{
+        const range=document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length===1;
+    }));
+    if(process.env.ERP_ACCEPTANCE_DIR)await page.screenshot({path:join(folder,'mobile-invoice.png')});
+    await btn('Close').click();
+    await btn('Reports').click();
+    for(const period of ['Daily','Weekly','Monthly','Custom']){
+        const periodSelect=page.getByLabel('Report period');
+        await periodSelect.selectOption(period);
+        const start=new Date(today);
+        if(period==='Weekly')start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);
+        if(period==='Monthly')start.setUTCDate(1);
+        if(period==='Custom'){start.setUTCDate(start.getUTCDate()-1);await panel.locator('input[type=date]').first().fill(past);}
+        const from=start.toISOString().slice(0,10);
+        await panel.getByText('Business report · '+from+' – '+today).waitFor();
+        const data=await prisma.order.findMany({where:{status:{not:'CANCELLED'}},include:{payments:true}});
+        const included=data.filter(o=>(o.print?.dateOrdered||day(o.createdAt))>=from && (o.print?.dateOrdered||day(o.createdAt))<=today);
+        const paid=await prisma.payment.aggregate({where:{paidOn:{gte:start,lte:new Date(today)}},_sum:{amount:true}});
+        const sales=included.reduce((sum,o)=>sum+Number(o.total),0);
+        const due=sales-included.flatMap(o=>o.payments).reduce((sum,p)=>sum+Number(p.amount),0);
+        const inRange=date=>day(date)>=from && day(date)<=today;
+        const stockCost=(await prisma.stockHistory.findMany({where:{type:'IN'}})).filter(r=>inRange(r.createdAt))
+            .reduce((sum,r)=>sum+r.unitPrice.times(r.quantity).toNumber(),0);
+        const inkCost=(await prisma.inkPurchase.findMany()).filter(r=>inRange(r.date)).reduce((sum,r)=>sum+Number(r.total),0);
+        const expected={'Sales':sales,'Net collections':Number(paid._sum.amount),'Still due on these orders':due,
+            'Stock entries':stockCost,'Ink purchases':inkCost,'Recorded expenses':stockCost+inkCost};
+        for(const [k,v] of Object.entries(expected)){
+            assert.equal(await panel.locator('dl div').filter({hasText:k}).locator('dd').innerText(),'₹'+v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}));
+        }
+        assert.equal(await panel.locator('dd').first().innerText(),String(included.length));
+        if(period==='Custom'){
+            assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+            if(process.env.ERP_ACCEPTANCE_DIR)await page.screenshot({path:join(folder,'mobile-report.png')});
+            const download=page.waitForEvent('download');
+            await btn('Export CSV').click();
+            const text=await readFile(await (await download).path(),'utf8');
+            for(const [label,value] of Object.entries(expected))assert.ok(text.includes('"'+label+'","'+value+'"'));
+            assert.ok(text.includes('"Wedding card","'+"'" +design+'","130","13000"'));
+            assert.ok(text.includes('"Orders","'+included.length+'"'));
+            await btn('Print report').click();
+            await print('report');
+        }
+    }
+    const levels=async()=>{
+        await go('/services');
+        await page.locator('summary').filter({hasText:'Stock alerts'}).click();
+        await page.getByLabel('Show all tracked items').check();
+        return panel.locator('form').filter({hasText:design});
+    };
+    let stock=await levels();
+    await stock.locator('input').fill('4');
+    await btn('Save minimum',stock).click();
+    await page.getByText(/Minimum saved/).waitFor();
+    assert.match(await stock.innerText(),/In stock/);
+    for(const [count,state] of [[4,'Low stock'],[0,'Out of stock'],[12,'In stock']]){
+        await go('/wedding-cards');
+        await card.locator('[title="Edit card"]').click();
+        await fill(count===12?'addStock':'stock',count);
+        await modal.locator('[type=submit]').click();
+        await modal.waitFor({state:'detached'});
+        stock=await levels();
+        await stock.filter({hasText:state}).waitFor();
+        assert.equal((await prisma.weddingCard.findFirstOrThrow({where:{title:design}})).stock,count);
+        await page.getByLabel('Show all tracked items').uncheck();
+        assert.equal(await stock.count(),count===12?0:1);
+    }
+    assert.deepEqual(errors,[]);
+});
+
+test('private storage rejects invalid uploads, fails closed and verifies replacement bytes',async t=>{
+    const {page,context}=await openCounter(t);
+    const {uploadService}=await import('../src/services/upload.service.js');
+    const {AppError}=await import('../src/utils/errors.js');
+    await page.goto(origin+'/login');
+    await login(page,'ADMIN');
+    await page.locator('.wc-btn-add').click();
+    const modal=page.locator('.wc-modal');
+    const input=modal.locator('[type=file]');
+    const save=modal.locator('[type=submit]');
+    const title='Storage acceptance';
+    await modal.locator('[name=title]').fill(title);
+    await modal.locator('[name=category]').fill('Royal');
+    await modal.locator('[name=price]').fill('18');
+    await modal.locator('[name=stock]').fill('5');
+    const choose=buffer=>input.setInputFiles({name:'design.png',mimeType:'image/png',buffer});
+    await choose(Buffer.alloc(5242881));
+    await page.locator('.wc-toast').filter({hasText:'up to 5 MB'}).waitFor();
+    const send=async expected=>{
+        const response=page.waitForResponse(r=>r.url().endsWith('/upload/image') && r.request().method()==='POST');
+        await save.click();
+        assert.equal((await response).status(),expected);
+    };
+    await choose(Buffer.from('MZ invalid image'));
+    await modal.locator('.wc-img-preview').waitFor();
+    await send(400);
+    await page.locator('.wc-toast').filter({hasText:'valid image'}).waitFor();
+    const change=()=>modal.getByText('Change Image',{exact:true}).click();
+    const png=async color=>Buffer.from(await page.evaluate(c=>{
+        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+        ctx.fillStyle=c;ctx.fillRect(0,0,300,150);
+        return canvas.toDataURL().split(',')[1];
+    },color),'base64');
+    await change();
+    const first=await png('gold');
+    await choose(first);
+    await modal.locator('.wc-img-preview').waitFor();
+    const failure=t.mock.method(uploadService,'upload',async()=>{throw new AppError('Storage unavailable',503,'STORAGE_UNAVAILABLE');},{times:1});
+    await send(503);
+    await page.locator('.wc-toast').filter({hasText:'Upload failed'}).waitFor();
+    assert.equal(await prisma.weddingCard.count({where:{title}}),0);
+    failure.mock.restore();
+    await send(201);
+    await modal.waitFor({state:'detached'});
+    const current=()=>prisma.weddingCard.findFirstOrThrow({where:{title}});
+    const original=await current();
+    const card=page.locator('.wc-card').filter({hasText:title});
+    await card.locator('[title="Edit card"]').click();
+    await change();
+    const second=await png('teal');
+    await choose(second);
+    await modal.locator('.wc-img-preview').waitFor();
+    await send(201);
+    await modal.waitFor({state:'detached'});
+    const updated=await current();
+    assert.notEqual(updated.imageUrl,original.imageUrl);
+    for(const [path,expected] of [[original.imageUrl,first],[updated.imageUrl,second]]){
+        const name=path.split('/').at(-1);
+        const bytes=liveStorage ? (await uploadService.read('images/'+name,'image')).bytes
+            : await readFile(join(uploadRoot,'image',name));
+        assert.ok(bytes.equals(expected));
+    }
+    const loaded=page.waitForResponse(r=>r.url()===origin+updated.imageUrl);
+    await page.reload();
+    const response=await loaded;
+    assert.equal(response.status(),200);
+    assert.match(response.headers()['cache-control'],/no-store/);
+    assert.ok((await response.body()).equals(second));
+    const copied=await context.newPage();
+    assert.equal((await copied.goto(origin+updated.imageUrl)).status(),401);
+    await copied.close();
+    await page.locator('.wc-btn-display').click();
+    await fillPrivate(page.locator('#pin-slot-0'),accounts.ADMIN.pin);
+    await page.locator('.wc-pin-dialog button[type=submit]').click();
+    await page.locator('.wc-badge-customer').waitFor();
+    const locked=await context.newPage();
+    for(const path of [updated.imageUrl,'/api/invoices','/api/reports','/api/reference/orders']){
+        assert.equal((await locked.goto(origin+path)).status(),401);
+    }
+    await locked.close();
 });

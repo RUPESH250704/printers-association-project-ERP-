@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
+import StockAlerts from './StockAlerts';
 import { Products } from '../settings/Records';
 import api from '../../services/api';
 import './Services.css';
@@ -411,6 +412,7 @@ export default function Services({ inks:initialInks, papers, history, purchases,
 
             {/* ===== Main Body ===== */}
             <main className="svc-body">
+                <StockAlerts products={products}/>
                 <div className="svc-hero-header">
                     <div>
                         <h1 className="svc-hero-title">Services & Press Logistics</h1>

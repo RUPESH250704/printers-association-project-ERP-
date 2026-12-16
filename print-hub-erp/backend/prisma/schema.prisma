@@ -20,6 +20,8 @@ enum OrderStatus {
 }
 
 model User {
+  files StoredFile[]
+  activity Activity[]
   id Int @id @default(autoincrement())
   email String @unique
   password String
@@ -57,6 +59,7 @@ model Settings {
   updatedAt DateTime @updatedAt
 }
 model Customer {
+  submissionId String? @unique
   isActive Boolean @default(true)
   id Int @id @default(autoincrement())
   name String
@@ -69,6 +72,8 @@ model Customer {
   updatedAt DateTime @updatedAt
 }
 model Order {
+  payments Payment[]
+  invoice Invoice?
   id Int @id @default(autoincrement())
   print Json?
   completedAt DateTime?
@@ -124,6 +129,7 @@ model Shop {
 
 model Service {
   details Json?
+  minimumStock Int?
   stock Int @default(0)
   id Int @id @default(autoincrement())
   name String
@@ -155,6 +161,7 @@ model StockHistory {
 }
 model WeddingCard {
   id Int @id @default(autoincrement())
+  minimumStock Int?
   stock Int @default(0)
   title String
   description String?
@@ -167,4 +174,50 @@ model WeddingCard {
   updatedAt DateTime @updatedAt
   submissionId String? @unique
   history StockHistory[]
+}
+
+model Payment {
+  id Int @id @default(autoincrement())
+  orderId Int
+  order Order @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  submissionId String @unique
+  amount Decimal @db.Decimal(16,2)
+  method String?
+  paidOn DateTime? @db.Date
+  reference String?
+  notes String?
+  advance Boolean @default(false)
+  reversalOf Int? @unique
+  original Payment? @relation("Correction",fields:[reversalOf],references:[id],onDelete:Restrict)
+  correction Payment? @relation("Correction")
+  createdAt DateTime @default(now())
+  @@index([orderId])
+  @@index([paidOn])
+}
+
+model Invoice {
+  id Int @id @default(autoincrement())
+  orderId Int @unique
+  order Order @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  snapshot Json
+  createdAt DateTime @default(now())
+}
+
+model Activity {
+  id Int @id @default(autoincrement())
+  employeeId Int
+  employee User @relation(fields:[employeeId],references:[id],onDelete:Restrict)
+  action String
+  recordId String
+  createdAt DateTime @default(now())
+}
+
+model StoredFile {
+  key String @id
+  ownerId Int
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Restrict)
+  digest String
+  linked Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@index([linked,createdAt])
 }

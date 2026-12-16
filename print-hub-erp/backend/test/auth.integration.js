@@ -38,6 +38,8 @@ test('invalid credentials return 401 without reflecting the password', async () 
     assert.equal(JSON.stringify(r.data).includes(password),false);
 });
 const businessRequests = [
+    ['POST','/print-orders/1/payments'],['POST','/print-orders/1/reversals'],['POST','/print-orders/1/invoice'],
+    ['GET','/invoices'],['GET','/reports'],['GET','/activity'],['GET','/inventory-levels'],['PUT','/inventory-levels'],
     ['GET','/reference/orders'], ['POST','/print-orders'], ['PUT','/print-orders/1'],
     ['POST','/legacy'], ['POST','/ink-purchases'], ['GET','/settings/shop'], ['PUT','/settings/shop'],
     ['GET', '/auth/me'], ['GET', '/customers'], ['POST', '/customers'],
@@ -232,15 +234,25 @@ test('private image and PDF routes authorize bytes and reject a public bucket', 
     const user = await login('USER');
     const display = await present('USER');
     const bearer = { Authorization: 'Bearer ' + user.token };
+    const other=await login('ADMIN');
+    const colleague={Authorization:'Bearer '+other.token};
     const expired = await login();
     const hash = createHash('sha256').update(expired.cookie.slice('erpRefresh='.length)).digest('hex');
     await prisma.authSession.updateMany({ where: { refreshHash: hash }, data: { expiresAt: new Date(0) } });
     for (const [kind, type, bytes] of [
-        ['image', 'image/png', Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0])],
-        ['document', 'application/pdf', Buffer.from('%PDF-1.4\nfixture\n%%EOF')],
+        ['image', 'image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')],
+        ['document', 'application/pdf', Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\nxref\n0 1\n0000000000 65535 f \ntrailer << /Size 1 >>\nstartxref\n45\n%%EOF')],
     ]) {
+        if(kind==='image'){
+            for(const [filename,content] of [['../test.png',bytes],['test.exe.png',bytes],['test.jpg',bytes],
+                ['test.png',Buffer.from('MZ')],['test.png',bytes.subarray(0,30)],['large.png',Buffer.alloc(5242881)]]){
+                const form=new FormData();
+                form.set(kind,new Blob([content],{type}),filename);
+                assert.equal((await fetch(root+'/api/upload/image',{method:'POST',headers:bearer,body:form})).status,400);
+            }
+        }
         const body = new FormData();
-        body.set(kind, new Blob([bytes], { type }), 'fixture');
+        body.set(kind, new Blob([bytes], { type }), kind==='image'?'fixture.png':'fixture.pdf');
         const stored = await fetch(root + '/api/upload/' + kind, { method: 'POST', headers: bearer, body });
         assert.equal(stored.status, 201);
         const { key, url } = await stored.json();
@@ -250,6 +262,8 @@ test('private image and PDF routes authorize bytes and reject a public bucket', 
             assert.equal(denied.status, 401);
             assert.deepEqual(Object.keys(await denied.json()), ['error']);
         }
+        assert.equal((await fetch(root+url,{headers:colleague})).status,404);
+        assert.equal((await fetch(root+url,{headers:colleague,method:'DELETE'})).status,404);
         const response = await fetch(root + url, { headers: bearer });
         assert.equal(response.status, 200);
         assert.match(response.headers.get('cache-control'), /no-store/);
@@ -264,6 +278,18 @@ test('private image and PDF routes authorize bytes and reject a public bucket', 
         assert.equal((await fetch(root + url, { headers: bearer })).status, 404);
     }
     assert.equal(objects.size, 0);
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+    const form=new FormData();
+    form.set('image',new Blob([png],{type:'image/png'}),'shared.png');
+    const stored=await fetch(root+'/api/upload/image',{method:'POST',headers:bearer,body:form});
+    const {key,url}=await stored.json();
+    const body={title:'Protected card',imageUrl:url};
+    assert.equal((await call('POST','/wedding-cards',{...other,body})).status,404);
+    assert.equal((await call('POST','/wedding-cards',{...user,body})).status,201);
+    assert.equal((await fetch(root+url,{method:'DELETE',headers:bearer})).status,404);
+    assert.equal((await fetch(root+url,{headers:colleague})).status,200);
+    objects.set(key,new Blob([Buffer.from('changed')]));
+    assert.equal((await fetch(root+url,{headers:colleague})).status,503);
 });
 test('catalog writes and historical reads return only private image references', async () => {
     const { env } = await import('../src/config/env.js');

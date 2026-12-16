@@ -514,6 +514,16 @@
     .ord-tab-bar { overflow-x: auto; padding-bottom: 4px; }
 }
 
+@media (max-width: 480px) {
+    .ord-topbar { padding-inline: 12px; }
+    .ord-topbar-brand, .ord-topbar-actions { gap: 6px; }
+    .ord-nav-link-btn { padding-inline: 10px; }
+    .ord-brand-title { letter-spacing: 3px; }
+}
+@media (max-width: 359px) {
+    .ord-brand-text { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ord-tab-btn,
     .ord-nav-link-btn,

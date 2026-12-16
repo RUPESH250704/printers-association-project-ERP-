@@ -25,7 +25,7 @@ export async function checkMigration(env) {
         await db.$executeRaw`INSERT INTO "User" (email,password,role,"updatedAt") VALUES ('Legacy@Example.invalid','migration-fixture-hash','USER',CURRENT_TIMESTAMP)`;
         await db.$executeRaw`INSERT INTO "Customer" (name,"updatedAt") VALUES ('Migration fixture',CURRENT_TIMESTAMP)`;
         await db.$executeRaw`INSERT INTO "Order" ("orderNo", "customerId", total, "updatedAt") SELECT 'MIGRATION-FIXTURE',id,125,CURRENT_TIMESTAMP FROM "Customer" LIMIT 1`;
-        const snapshot = () => db.$queryRaw`SELECT (SELECT json_agg(to_jsonb(c) - 'isActive') FROM "Customer" c) AS customers, (SELECT json_agg(to_jsonb(o) - 'print' - 'completedAt' - 'submissionId' - 'customerSnapshot' - 'agreedPrice' - 'advanceAmount' - 'totalExact' ORDER BY o.id) FROM "Order" o) AS orders, (SELECT json_agg(json_build_object('id',id,'email',email,'password',password,'role',role,'createdAt',"createdAt",'updatedAt',"updatedAt")) FROM "User") AS users`;
+        const snapshot = () => db.$queryRaw`SELECT (SELECT json_agg(to_jsonb(c) - 'isActive' - 'submissionId') FROM "Customer" c) AS customers, (SELECT json_agg(to_jsonb(o) - 'print' - 'completedAt' - 'submissionId' - 'customerSnapshot' - 'agreedPrice' - 'advanceAmount' - 'totalExact' ORDER BY o.id) FROM "Order" o) AS orders, (SELECT json_agg(json_build_object('id',id,'email',email,'password',password,'role',role,'createdAt',"createdAt",'updatedAt',"updatedAt")) FROM "User") AS users`;
         const original=await snapshot();
         for (const name of readdirSync('prisma/migrations')) {
             if (name >= '20261215000000_staff_management' && name < '20261217000000_business_integrity')
@@ -44,6 +44,10 @@ export async function checkMigration(env) {
         const exact=await db.order.findUniqueOrThrow({where:{orderNo:'PRECISION-FIXTURE'}});
         assert.equal(exact.total.toFixed(2),'0.87');
         assert.equal(exact.advanceAmount.toFixed(2),'0.15');
+        const opening=await db.payment.findMany({where:{orderId:exact.id}});
+        assert.equal(opening.length,1);
+        assert.equal(opening[0].amount.toFixed(2),'0.15');
+        assert.equal(opening[0].paidOn,null);
         const movement=await db.stockHistory.findFirstOrThrow({where:{cardId:2147483647}});
         assert.equal(movement.unitPrice.toFixed(2),'0.29');
         await assert.rejects(db.stockHistory.create({data:{cardId:2147483647,itemName:'Missing',quantity:1,type:'IN'}}),{code:'P2003'});

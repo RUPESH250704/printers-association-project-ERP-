@@ -32,7 +32,12 @@ function Editor({kind,fields,rows,setRows}) {
                 }
                 if(kind==='services' && current) data.previousStock=current.stock;
                 if(current)data.version=current.updatedAt;
-                else if(kind==='services')data.submissionId=submission.current ??= crypto.randomUUID();
+                else {
+                    if(kind==='customers' && rows.some(row=>fields.every(k=>
+                        String(row[k]||'').trim().toLowerCase()===data[k].trim().toLowerCase())) &&
+                        !window.confirm('An identical customer exists. Create a separate customer?'))return;
+                    data.submissionId=submission.current ??= crypto.randomUUID();
+                }
                 const saved=current?await api.put(path,data):await api.post(path,data);
                 submission.current=null;
                 setRows([saved,...rows.filter(r=>r!==current)]);

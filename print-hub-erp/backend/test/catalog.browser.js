@@ -63,7 +63,13 @@ for (const [device, width, height] of [['desktop', 1440, 900], ['mobile', 390, 8
         async function snap(name, selector, scrollTo = 'top') {
             const element = page.locator(selector).first();
             await element.waitFor();
-            if (!capture) return;
+            if (!capture) {
+                if(process.env.ERP_ACCEPTANCE_DIR && ['orders','enter-pin','customer-display','services','dashboard','settings'].includes(name)){
+                    await page.waitForTimeout(650);
+                    await page.screenshot({path:join(process.env.ERP_ACCEPTANCE_DIR,device+'-'+name+'.png')});
+                }
+                return;
+            }
             if (scrollTo === 'top') await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
             if (scrollTo === 'element') await element.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
             await page.evaluate(() => document.fonts.ready);

@@ -59,3 +59,15 @@ test('production requires an exact HTTPS origin, bounded proxy trust and short a
         { CLIENT_URL: 'https://erp.example.test/path' }, { TRUST_PROXY_HOPS: 'true' }, { TRUST_PROXY_HOPS: '3' }, { JWT_EXPIRES_IN: '1d' }])
         assert.throws(() => readAuthConfig({ ...valid, ...changes }));
 });
+
+test('production requires private storage, server credentials and a database',async()=>{
+    const {readStorageConfig}=await import('../src/config/storage-config.js');
+    const source={NODE_ENV:'production',SUPABASE_URL:'https://test-project.supabase.co',
+        SUPABASE_BUCKET:'test-bucket',SUPABASE_SERVICE_ROLE_KEY:'sb_secret_'+randomBytes(32).toString('hex'),
+        DATABASE_URL:'postgresql://operator:'+randomBytes(24).toString('hex')+'@localhost/test'};
+    for(const patch of [{STORAGE_DRIVER:'local'},{SUPABASE_URL:'https://your-project-ref.supabase.co'},
+        {SUPABASE_SERVICE_ROLE_KEY:'anonymous'},{SUPABASE_BUCKET:''},{DATABASE_URL:''}])
+        assert.throws(()=>readStorageConfig({...source,...patch}));
+    assert.equal(readStorageConfig(source).STORAGE_DRIVER,'supabase');
+    assert.equal(readStorageConfig({NODE_ENV:'development'}).STORAGE_DRIVER,'local');
+});

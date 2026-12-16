@@ -15,9 +15,9 @@ export async function privateFile(path) {
     return api.get(path.slice(4),{responseType:'blob'});
 }
 export async function addOrder(order) {
-    const {attachmentFile, customerId, submissionId, ...print}=order;
+    const {attachmentFile, customerId, submissionId, advanceMethod, ...print}=order;
     if (attachmentFile) print.attachmentUrl=await upload(attachmentFile);
-    return api.post('/print-orders',{print,submissionId,customerId:Number(customerId)||null});
+    return api.post('/print-orders',{print,submissionId,advanceMethod,customerId:Number(customerId)||null});
 }
 export function changeOrder(order,changes) {
     return api.put('/print-orders/'+order.id,{version:order.version,...changes});

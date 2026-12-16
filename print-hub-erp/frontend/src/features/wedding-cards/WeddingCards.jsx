@@ -314,6 +314,7 @@ function WeddingCards({ initialCards, customers }) {
             agreedPrice: orderPriceNum,
             totalAmount: orderTotalAmount,
             advanceAmount: orderAdvanceNum,
+            advanceMethod:orderForm.advanceMethod || undefined,
             remainingAmount: orderRemainingAmount,
             dateOrdered: orderForm.dateOrdered,
             expectedDeliveryDate: orderForm.expectedDeliveryDate,
@@ -843,6 +844,10 @@ function WeddingCards({ initialCards, customers }) {
                                         max={orderTotalAmount} value={orderForm.advanceAmount}
                                         onChange={handleOrderChange}
                                     />
+                                    {orderAdvanceNum>0 && <select aria-label="Advance method" name="advanceMethod" value={orderForm.advanceMethod||''} onChange={handleOrderChange}>
+                                        <option value="">Method unspecified</option>
+                                        {['Cash','UPI','Card','Bank transfer'].map(m=><option key={m}>{m}</option>)}
+                                    </select>}
                                 </div>
                                 <div className="wc-field">
                                     <label>Remaining Amount (₹)</label>

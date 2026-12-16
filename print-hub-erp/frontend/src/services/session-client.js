@@ -5,6 +5,9 @@ const messages = new Map([
     ['UNAUTHORIZED', 'Session expired. Sign in again.'],
     ['FORBIDDEN', 'Insufficient permissions.'],
     ['VALIDATION_ERROR', 'Check the values you entered.'],
+    ['SHOP_REQUIRED','Set your shop name in Settings before issuing an invoice.'],
+    ['PAYMENT_REQUIRED','Record or confirm the exact outstanding payment before completing.'],
+    ['PAYMENT_CONFLICT','Check the amount or refresh the order. Collected payments cannot exceed the total.'],
     ['NOT_FOUND', 'Record changed or unavailable. Refresh and try again.'],
     ['CONFLICT', 'A record with this value already exists.'],
     ['LAST_ADMIN', 'Keep at least one active administrator.'],
@@ -20,6 +23,8 @@ function publicError(error) {
     const detail = error.response?.data?.error;
     let message = 'Could not reach the service. Please try again.';
     if (status === 429) message = detail?.code === 'PIN_LIMIT' ? 'Too many incorrect PINs. Try again in 15 minutes or sign in with your password.' : 'Too many requests. Please try again later.';
+    else if (error.config?.method==='post' && error.config?.url?.startsWith('/upload/'))
+        message=status===400?'Choose a valid image or PDF up to 5 MB with a safe filename.':'Upload failed. Check storage and try again.';
     else if (status === 401 && error.config?.url === '/auth/login') message = 'Invalid email or password.';
     else if (status < 500 && messages.has(detail?.code)) message = messages.get(detail.code);
     else if (status && status < 500) message = 'The request could not be completed.';

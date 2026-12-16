@@ -4,15 +4,18 @@ import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
 import api, { session } from '../../services/api';
 import { changeOrder, privateFile, upload } from './ordersStore';
 import './Orders.css';
+import { BusinessTools, OrderActions, FinalPayment } from './BusinessTools';
 
 const STATUS_OPTIONS = ['Designing', 'Printing', 'Packing', 'Ready', 'Paid & Complete'];
 
-export default function Orders({records,customers}) {
+export default function Orders({records,customers,today}) {
     const navigate = useNavigate();
 
     const [activeView, setActiveView] = useState('active'); // 'active' | 'completed'
     const [rows,setRows]=useState(records);
-    const orders=rows.filter(o=>!o.completedAt);
+    const [tool,setTool]=useState('');
+    const orders=rows.filter(o=>!o.completedAt && !o.cancelled);
+    const updateRow=next=>setRows(prev=>prev.map(row=>row.id===next.id?next:row));
     const completedOrders=rows.filter(o=>o.completedAt);
     const [busy,setBusy]=useState(false);
     const [toastMessage, setToastMessage] = useState('');
@@ -51,8 +54,12 @@ export default function Orders({records,customers}) {
         setBusy(true);
         try {
             await api.delete('/orders/'+order.id+'?version='+encodeURIComponent(order.version));
-            setRows(prev=>prev.filter(o=>o.id!==order.id));
-            showToast('Order cancelled.');
+            updateRow({...order,cancelled:true,status:'Cancelled',remainingAmount:0});
+            try{
+                const {records:history}=await api.get('/reference/orders');
+                setRows(history);
+                showToast('Order cancelled.');
+            }catch{showToast('Order cancelled. Refresh to load the latest history.');}
         } catch(error){showToast(error.status===404?'Order changed. Reload and try again.':error.message);}
         finally{setBusy(false);}
     }
@@ -68,6 +75,7 @@ export default function Orders({records,customers}) {
     function details(order){
         return <details><summary>{order.cardTitle} {order.customer?.name}</summary>
             <p>{order.orderNo}</p>
+            <OrderActions order={order} update={updateRow} today={today}/>
             <p>{order.description} · {order.expectedDeliveryDate}</p>
             {order.attachmentUrl?<button onClick={()=>download(order)}>{order.attachmentName}</button>:order.attachmentName}
             {!order.completedAt && order.editable && <form key={order.version} onSubmit={e=>{
@@ -80,7 +88,7 @@ export default function Orders({records,customers}) {
                 {['quantity','agreedPrice','advanceAmount','dateOrdered','expectedDeliveryDate','description'].map((key,i)=>
                     <div key={key}><label>{['Quantity','Unit price','Advance','Ordered','Delivery','Description'][i]}
                         <input name={key} defaultValue={order[key]} type={i<3?'number':i<5?'date':'text'}
-                            min={i===0?1:0} step={i===0?1:'0.01'} required={i<4}/></label></div>)}
+                            readOnly={key==='advanceAmount'} min={i===0?1:0} step={i===0?1:'0.01'} required={i<4}/></label></div>)}
                 <select name="customerId" defaultValue={order.customerId||''}><option value="">Walk-in</option>
                     {order.customerId && !customers.some(c=>c.id===order.customerId) &&
                         <option value={order.customerId}>{order.customer?.name} (archived)</option>}
@@ -96,7 +104,7 @@ export default function Orders({records,customers}) {
 
     const orderStats = useMemo(() => {
         const totalActive = orders.length;
-        const totalOutstanding = orders.reduce((sum, o) => sum + (o.remainingAmount || 0), 0);
+        const totalOutstanding = rows.reduce((sum,o)=>sum+Math.round(o.remainingAmount*100),0)/100;
         const totalAdvanceCollected = orders.reduce((sum, o) => sum + (o.advanceAmount || 0), 0);
         return { totalActive, totalOutstanding, totalAdvanceCollected };
     }, [orders]);
@@ -243,7 +251,7 @@ export default function Orders({records,customers}) {
                     <div className="ord-tab-bar">
                         <button
                             className={`ord-tab-btn ${activeView === 'active' ? 'active' : ''}`}
-                            onClick={() => setActiveView('active')}
+                            onClick={() => {setTool('');setActiveView('active');}}
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <circle cx="12" cy="12" r="10" />
@@ -253,7 +261,7 @@ export default function Orders({records,customers}) {
                         </button>
                         <button
                             className={`ord-tab-btn ${activeView === 'completed' ? 'active' : ''}`}
-                            onClick={() => setActiveView('completed')}
+                            onClick={() => {setTool('');setActiveView('completed');}}
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -264,6 +272,8 @@ export default function Orders({records,customers}) {
                     </div>
                 </div>
 
+                <BusinessTools {...{tool,setTool,rows,customers,today,update:updateRow}}/>
+                {!tool && <>
                 {activeView === 'active' && (
                     <div className="ord-kpi-grid">
                         <div className="ord-kpi-card">
@@ -335,15 +345,7 @@ export default function Orders({records,customers}) {
                                                 </td>
                                                 <td>
                                                     {order.status === 'Paid & Complete' && (
-                                                        <button
-                                                            className="ord-btn-confirm" disabled={busy}
-                                                            onClick={() => save(order,{complete:true})}
-                                                        >
-                                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="14" height="14">
-                                                                <polyline points="20 6 9 17 4 12" />
-                                                            </svg>
-                                                            <span>Confirm</span>
-                                                        </button>
+                                                        <FinalPayment order={order} today={today} busy={busy} save={save}/>
                                                     )}
                                                 </td>
                                             </tr>
@@ -401,7 +403,7 @@ export default function Orders({records,customers}) {
                                                 <td className="ord-mono-cell ord-advance-cell">₹{order.advanceAmount.toLocaleString('en-IN')}</td>
                                                 <td className="ord-mono-cell">₹{order.remainingAmount.toLocaleString('en-IN')}</td>
                                                 <td>
-                                                    <span className="ord-status-badge-complete">{order.status}</span>
+                                                    <span className="ord-status-badge-complete">{order.remainingAmount>0?"Completed · balance due":order.status}</span>
                                                 </td>
                                             </tr>
                                         ))
@@ -411,6 +413,7 @@ export default function Orders({records,customers}) {
                         </div>
                     </div>
                 )}
+                </>}
             </main>
         </div>
     );

@@ -53,7 +53,7 @@ app.use('/api', authMiddleware);
 app.use('/api', (req,res,next) => {
     if (req.method==='DELETE' && req.query.version!==undefined && !z.iso.datetime().safeParse(req.query.version).success)
         return res.status(400).json({error:{code:'VALIDATION_ERROR',message:'Invalid record version.'}});
-    const match = req.path.match(/^\/(?:orders|print-orders|customers|services|stock-history|wedding-cards)\/([^/]+)\/?$/);
+    const match = req.path.match(/^\/(?:orders|print-orders|customers|services|stock-history|wedding-cards)\/([^/]+)(?:\/(?:payments|reversals|invoice))?\/?$/);
     if (match && (!/^[1-9]\d*$/.test(match[1]) || Number(match[1]) > 2147483647))
         return res.status(400).json({error:{message:'Invalid record ID.'}});
     next();

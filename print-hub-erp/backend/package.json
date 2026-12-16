@@ -6,8 +6,9 @@
     "type": "module",
     "scripts": {
         "test": "node --test test/config.test.js",
-        "test:auth:db": "node scripts/test-isolated.js",
+        "test:auth:db": "node scripts/test-isolated.js && node scripts/test-isolated.js --recovery",
         "test:auth:browser": "node scripts/test-isolated.js --browser",
+        "recovery": "node scripts/recovery.js",
         "auth:keys": "node scripts/local-keys.js",
         "start": "node src/server.js",
         "dev": "nodemon src/server.js",

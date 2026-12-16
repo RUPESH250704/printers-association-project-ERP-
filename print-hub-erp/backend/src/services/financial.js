@@ -7,17 +7,17 @@ export async function timeframes() {
     const index = value => (today-Date.parse(value))/86400000;
     const daily = Array.from({length:180},(_,i)=>({date:new Date(today-i*86400000).toLocaleDateString('en-US',
         {timeZone:'UTC',month:'short',day:'numeric'}),volume:0,completed:0,revenue:0,invested:0}));
-    const [orders,stock,ink]=await db.$transaction([
+    const [orders,stock,ink,payments]=await db.$transaction([
         db.order.findMany({where:{status:{not:'CANCELLED'}}}),
-        db.stockHistory.findMany({where:{type:'IN'}}),db.inkPurchase.findMany()
+        db.stockHistory.findMany({where:{type:'IN'}}),db.inkPurchase.findMany(),db.payment.findMany({where:{paidOn:{not:null}}})
     ],{isolationLevel:'RepeatableRead'});
     for(const o of orders){
         const point=daily[index(o.print?.dateOrdered || day(o.createdAt))];
         if(point){point.volume++;if(o.status==='COMPLETED')point.completed++;}
-        if(o.status==='COMPLETED'){
-            const paid=daily[index(day(o.completedAt||o.updatedAt))];
-            if(paid) paid.revenue+=o.total.times(100).toNumber();
-        }
+    }
+    for(const p of payments){
+        const paid=daily[index(day(p.paidOn))];
+        if(paid)paid.revenue+=p.amount.times(100).toNumber();
     }
     for(const s of [...stock,...ink]){
         const point=daily[index(day(s.date||s.createdAt))];

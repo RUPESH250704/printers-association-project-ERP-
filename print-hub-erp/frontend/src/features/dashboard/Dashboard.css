@@ -591,6 +591,12 @@
 }
 
 /* X-Axis Date Labels */
+.ph-chart-canvas-wrap { container-type: inline-size; }
+@container (max-width: 470px) {
+    .ph-xaxis-tick { white-space: nowrap; }
+    .ph-xaxis-tick:nth-child(even):not(:last-child),
+    .ph-xaxis-tick:nth-last-child(2) { display: none; }
+}
 .ph-chart-xaxis {
     position: absolute;
     bottom: -4px;

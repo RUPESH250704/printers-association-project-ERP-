@@ -34,19 +34,28 @@ try {
     await admin.$executeRawUnsafe('CREATE DATABASE "' + name + '"');
     created = true;
     const browser = process.argv.includes('--browser');
-    if (!browser) await checkMigration(env);
+    if (!browser && !process.argv.includes('--recovery')) await checkMigration(env);
     else {
         const migrate = spawnSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { env, encoding: 'utf8' });
         if (migrate.status !== 0) throw new Error('Disposable database migration failed.');
     }
     let suites = browser ? ['test/browser-check.js', 'test/catalog.browser.js'] : ['test/auth.integration.js', 'test/counter.integration.js', 'test/staff.integration.js'];
     if (process.argv.includes('--visual')) suites = ['test/catalog.browser.js'];
+    if(process.argv.includes('--recovery'))suites=['test/recovery.integration.js'];
     if (browser) {
         env.JWT_EXPIRES_IN = '6s';
         uploadRoot=mkdtempSync(join(tmpdir(),'erp-browser-'));
         env.ERP_TEST_UPLOAD_ROOT=uploadRoot;
     }
-    const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...suites], { env, stdio: 'inherit' });
+    if(browser && process.argv.includes('--live-storage')){
+        env.ERP_LIVE_STORAGE_DB=name;
+        env.JWT_EXPIRES_IN='5m';
+        process.argv.push('--storage');
+    }
+    const focus = browser && process.argv.includes('--acceptance') ? ['--test-name-pattern=Phase 4 acceptance|empty catalogue'] : [];
+    if(browser && process.argv.includes('--storage'))focus.push('--test-name-pattern=private storage|failed order stays');
+    if(focus.length) suites=['test/browser-check.js'];
+    const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...focus, ...suites], { env, stdio: 'inherit' });
     process.exitCode = run.status ?? 1;
 } catch (error) {
     console.error('Isolated database setup/check failed.', error.code || error.name);
