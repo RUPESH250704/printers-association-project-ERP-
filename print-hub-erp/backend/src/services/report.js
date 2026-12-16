@@ -5,11 +5,12 @@ import { decimal } from './money.js';
 
 export async function report({from,to}) {
     const within = date=>date>=from && date<=to;
+    const range={gte:new Date(Date.parse(from)-19800000),lt:new Date(Date.parse(to)+86400000-19800000)};
     const [orders,payments,stock,ink]=await db.$transaction([
-        db.order.findMany({where:{status:{not:'CANCELLED'}},include:{payments:true,items:true}}),
-        db.payment.findMany({where:{paidOn:{gte:new Date(from),lte:new Date(to)}}}),
-        db.stockHistory.findMany({where:{type:'IN'}}),
-        db.inkPurchase.findMany()
+        db.order.findMany({where:{status:{not:'CANCELLED'}},select:{print:true,createdAt:true,total:true,orderNo:true,payments:{select:{amount:true,paidOn:true}},items:{select:{description:true,quantity:true,total:true}}}}),
+        db.payment.findMany({select:{amount:true},where:{paidOn:{gte:new Date(from),lte:new Date(to)}}}),
+        db.stockHistory.findMany({where:{type:'IN',createdAt:range},select:{createdAt:true,unitPrice:true,quantity:true}}),
+        db.inkPurchase.findMany({where:{date:range},select:{date:true,total:true}})
     ],{isolationLevel:'RepeatableRead'});
     const totals={orders:0,sales:decimal(0),collections:decimal(0),outstanding:decimal(0),
         stock:decimal(0),ink:decimal(0),undated:decimal(0)};

@@ -39,7 +39,7 @@ test('invalid credentials return 401 without reflecting the password', async () 
 });
 const businessRequests = [
     ['POST','/print-orders/1/payments'],['POST','/print-orders/1/reversals'],['POST','/print-orders/1/invoice'],
-    ['GET','/invoices'],['GET','/reports'],['GET','/activity'],['GET','/inventory-levels'],['PUT','/inventory-levels'],
+    ['GET','/payments'],['GET','/invoices'],['GET','/reports'],['GET','/activity'],['GET','/inventory-levels'],['PUT','/inventory-levels'],
     ['GET','/reference/orders'], ['POST','/print-orders'], ['PUT','/print-orders/1'],
     ['POST','/legacy'], ['POST','/ink-purchases'], ['GET','/settings/shop'], ['PUT','/settings/shop'],
     ['GET', '/auth/me'], ['GET', '/customers'], ['POST', '/customers'],
@@ -346,4 +346,22 @@ test('password change verifies the old password and invalidates all sessions for
     assert.equal((await call('GET','/auth/me',other)).status,200);
     assert.equal((await call('POST','/auth/login',{body:accounts.USER})).status,401);
     assert.equal((await call('POST','/auth/login',{body:{email:accounts.USER.email,password:newPassword}})).status,200);
+});
+
+test('readiness distinguishes database outages without exposing errors',async t=>{
+    const ok=await fetch(root+'/ready');
+    assert.equal(ok.status,200);
+    assert.ok(ok.headers.get('x-request-id'));
+    const {default:db}=await import('../src/lib/prisma.js');
+    const query=db.$queryRaw;
+    try{
+        db.$queryRaw=async()=>{throw Object.assign(new Error('private marker'),{code:'P1001'});};
+        const failed=await fetch(root+'/ready');
+        assert.equal(failed.status,503);
+        assert.notEqual(ok.headers.get('x-request-id'),failed.headers.get('x-request-id'));
+        const body=await failed.json();
+        assert.equal(body.error.requestId,failed.headers.get('x-request-id'));
+        assert.ok(!JSON.stringify(body).includes('private marker'));
+        assert.equal((await fetch(root+'/health')).status,200);
+    }finally{db.$queryRaw=query;}
 });

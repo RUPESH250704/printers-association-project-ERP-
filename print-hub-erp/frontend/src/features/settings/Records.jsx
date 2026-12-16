@@ -100,6 +100,7 @@ function Legacy(){
 }
 export default function Records(){
     const [shop,setShop]=useState();
+    const [saving,setSaving]=useState(false);
     const [customers,setCustomers]=useState([]);
     const [message,setMessage]=useState('');
     useEffect(()=>{
@@ -113,11 +114,14 @@ export default function Records(){
         <details className="set-card"><summary>Shop settings</summary>
             <form className="set-form" onSubmit={async e=>{
                 e.preventDefault();
+                if(saving)return;
+                setSaving(true);setMessage('');
                 try{await api.put('/settings/shop',Object.fromEntries(new FormData(e.currentTarget)));setMessage('Shop settings saved.');}
                 catch(error){setMessage(error.message);}
+                finally{setSaving(false);}
             }}>
                 {['name','phone','address'].map(key=><label key={key}>{key}<input className="set-form-input" readOnly={!admin()} name={key} required={key==='name'} defaultValue={shop[key]||''}/></label>)}
-                {admin()&&<button className="set-btn-primary">Save shop</button>}
+                {admin()&&<button className="set-btn-primary" disabled={saving}>Save shop</button>}
                 <span role="status">{message}</span>
             </form>
         </details>

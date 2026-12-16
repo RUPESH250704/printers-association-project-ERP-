@@ -68,6 +68,7 @@ model Customer {
   address String?
   company String?
   orders Order[]
+  @@index([isActive,name,id])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -90,6 +91,7 @@ model Order {
   updatedAt DateTime @updatedAt
   @@index([customerId])
   @@index([status])
+  @@index([createdAt,id])
   submissionId String? @unique
   customerSnapshot Json?
   agreedPrice Decimal? @db.Decimal(16, 2)
@@ -158,8 +160,10 @@ model StockHistory {
   submissionId String? @unique
   card WeddingCard? @relation(fields: [cardId], references: [id], onDelete: Restrict)
   @@index([cardId])
+  @@index([createdAt,id])
 }
 model WeddingCard {
+  thumbnailUrl String?
   id Int @id @default(autoincrement())
   minimumStock Int?
   stock Int @default(0)

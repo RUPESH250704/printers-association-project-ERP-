@@ -54,6 +54,12 @@ try {
     }
     const focus = browser && process.argv.includes('--acceptance') ? ['--test-name-pattern=Phase 4 acceptance|empty catalogue'] : [];
     if(browser && process.argv.includes('--storage'))focus.push('--test-name-pattern=private storage|failed order stays');
+    if(browser && process.argv.includes('--performance')){
+        env.ERP_PERF_DB=name;
+        env.JWT_EXPIRES_IN='5m';
+        focus.push('--test-name-pattern=bounded shop');
+    }
+    if(browser && process.argv.includes('--tablet'))focus.push('--test-name-pattern=tablet staff');
     if(focus.length) suites=['test/browser-check.js'];
     const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...focus, ...suites], { env, stdio: 'inherit' });
     process.exitCode = run.status ?? 1;

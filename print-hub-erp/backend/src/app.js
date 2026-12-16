@@ -5,7 +5,8 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import { createHash } from 'node:crypto';
+import prisma from './lib/prisma.js';
+import { randomUUID, createHash } from 'node:crypto';
 import { clientOrigins, env } from './config/env.js';
 import authRoutes from './routes/auth.routes.js';
 import customerRoutes from './routes/customer.routes.js';
@@ -22,6 +23,11 @@ import { numericJson } from './services/money.js';
 const app = express();
 app.set('json replacer', numericJson);
 if (env.TRUST_PROXY_HOPS) app.set('trust proxy', env.TRUST_PROXY_HOPS);
+app.use((req,res,next)=>{
+    req.requestId=randomUUID();
+    res.set('X-Request-Id',req.requestId);
+    next();
+});
 app.use(helmet());
 app.use(cors({ origin: clientOrigins, credentials: true }));
 app.post('/api/auth/display', authMiddleware, express.json({ limit: '8mb' }));
@@ -30,7 +36,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 // Log route templates only. Paths, query strings and headers can contain credentials.
 app.use(morgan((tokens, req, res) => [
-    tokens.method(req, res), req.route ? req.baseUrl + req.route.path : '[unmatched]',
+    req.requestId, tokens.method(req, res), req.route ? req.baseUrl + req.route.path : '[unmatched]',
     tokens.status(req, res), tokens['response-time'](req, res) + ' ms',
 ].join(' ')));
 
@@ -68,6 +74,13 @@ app.use('/api/wedding-cards', resourceRoutes('weddingCards'));
 app.use('/api/settings', settingsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/upload', uploadRoutes);
+app.get('/ready', async (req,res,next)=>{
+    res.set('Cache-Control','no-store');
+    try{
+        await prisma.$queryRaw`SELECT 1`;
+        res.json({status:'ready'});
+    }catch(error){next(error);}
+});
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.use((req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }));
 app.use(errorMiddleware);

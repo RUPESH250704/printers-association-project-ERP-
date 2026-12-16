@@ -6,7 +6,7 @@ import { Products } from '../settings/Records';
 import api from '../../services/api';
 import './Services.css';
 
-export default function Services({ inks:initialInks, papers, history, purchases, allOrders, services }) {
+export default function Services({ inks:initialInks, papers, history, purchases, bestSellers, services }) {
     const navigate = useNavigate();
 
     // Active View Tab: 'overview' | 'stock-dashboard' | 'ink-stock' | 'paper-stock'
@@ -57,20 +57,6 @@ export default function Services({ inks:initialInks, papers, history, purchases,
         unitPrice: '',
         notes: '',
     });
-
-    const bestSellers = useMemo(() => {
-
-        const tally = Object.create(null);
-        allOrders.forEach((o) => {
-            if (!o.cardTitle) return;
-            if (!tally[o.cardTitle]) tally[o.cardTitle] = { title: o.cardTitle, count: 0, qty: 0 };
-            tally[o.cardTitle].count += 1;
-            tally[o.cardTitle].qty += o.quantity || 0;
-        });
-        return Object.values(tally)
-            .sort((a, b) => b.qty - a.qty || b.count - a.count)
-            .slice(0, 3);
-    }, []);
 
     const stockStats = useMemo(() => {
         const totalInvestment = stockHistory.reduce((sum, item) => sum + (item.type==="IN"?item.totalValue:0), 0);

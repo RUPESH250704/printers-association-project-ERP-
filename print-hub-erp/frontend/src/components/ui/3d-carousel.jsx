@@ -75,6 +75,15 @@ const CardFace = ({ imgUrl, index, faceWidth, faceCount, radius, handleClick }) 
         transform: `rotateY(${index * (360 / faceCount)}deg) translateZ(${radius}px)`,
         cursor: "pointer",
       }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Preview design ${index+1}`}
+      onKeyDown={event=>{
+        if(event.key==='Enter'||event.key===' '){
+          event.preventDefault()
+          handleClick(imgUrl,index)
+        }
+      }}
       onClick={() => handleClick(imgUrl, index)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -228,11 +237,19 @@ function ThreeDPhotoCarousel({
   const controls = useAnimation()
   const cards = useMemo(() => images, [images])
 
-  const handleClick = (imgUrl) => {
+  const handleClick = React.useCallback((imgUrl) => {
     setActiveImg(imgUrl)
     setIsCarouselActive(false)
     controls.stop()
-  }
+  }, [controls])
+
+  const closeRef=React.useRef(null)
+  useEffect(()=>{
+    if(!activeImg)return
+    const previous=document.activeElement
+    closeRef.current?.focus({preventScroll:true})
+    return ()=>previous?.focus({preventScroll:true})
+  },[activeImg])
 
   const handleClose = () => {
     setActiveImg(null)
@@ -246,6 +263,9 @@ function ThreeDPhotoCarousel({
         {activeImg && (
           <motion.div
             key="lightbox-overlay"
+            role="dialog"
+            aria-label="Design preview"
+            onKeyDown={e=>{if(e.key==='Escape')handleClose()}}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -290,7 +310,7 @@ function ThreeDPhotoCarousel({
                   objectFit: "contain",
                 }}
               />
-              <button
+              <button ref={closeRef} aria-label="Close preview" type="button"
                 onClick={handleClose}
                 style={{
                   position: "absolute",

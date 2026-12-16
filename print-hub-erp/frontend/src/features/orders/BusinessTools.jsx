@@ -138,10 +138,11 @@ function Reports({today}){
         setResult(null);
         if(!dates.from||!dates.to||dates.from>dates.to){setMessage('Choose a valid date range.');return;}
         let active=true;
+        const controller=new AbortController();
         setMessage('Loading…');
-        api.get('/reports',{params:dates}).then(r=>{if(active){setResult(r);setMessage('');}})
+        api.get('/reports',{params:dates,signal:controller.signal}).then(r=>{if(active){setResult(r);setMessage('');}})
             .catch(e=>{if(active)setMessage(e.message);});
-        return ()=>{active=false;};
+        return ()=>{active=false;controller.abort();};
     },[dates]);
     const summary=result && <><h2>Business report · {result.from} – {result.to}</h2>
         <p>Sales use order dates. Net collections use dated receipts less reversals.</p>
@@ -175,7 +176,7 @@ function Archive({tool}){
     return <>{list.map(row=>tool==='Invoices'?
         <button key={row.id} onClick={()=>setInvoice(row)}>{number(row.id)} · {row.snapshot.customer?.name||'Walk-in'} · {money(row.snapshot.total)}</button>
         :<p key={row.id}>{localTime(row.createdAt)} · {row.employee.name||'Staff'} #{row.employeeId} · {row.action} #{row.recordId}</p>)}
-        {tool==='Activity' && list.length>=100 && !message && <button onClick={()=>load(list.at(-1).id)}>Older activity</button>}
+        {list.length>=100 && !message && <button onClick={()=>load(list.at(-1).id)}>{tool==='Activity'?'Older activity':'Older invoices'}</button>}
         <p role="status">{message}</p>{invoice && <Invoice invoice={invoice} close={()=>setInvoice(null)}/>}</>;
 }
 function due(row,today){

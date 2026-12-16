@@ -14,5 +14,13 @@ export function errorMiddleware(err, req, res, next) {
     }
     const status = Number(err.statusCode || err.status);
     if (status >= 400 && status < 500) return res.status(status).json({ error: { code: 'BAD_REQUEST', message: 'Invalid request.' } });
-    res.status(status >= 500 && status <= 599 ? status : 500).json({ error: { code: 'INTERNAL_ERROR', message: 'Service unavailable.' } });
+    const database=req.path==='/ready'||err instanceof Prisma.PrismaClientInitializationError || /^P[0-9]{4}$/.test(err.code);
+    const storage=err.code==='STORAGE_UNAVAILABLE';
+    const unavailable=storage||database;
+    const responseStatus=unavailable?503:status>=500&&status<=599?status:500;
+    console.error(JSON.stringify({event:'request_failed',requestId:req.requestId,status:responseStatus,
+        source:database?'database':storage?'storage':'application',
+        code:/^P[0-9]{4}$/.test(err.code)?err.code:undefined}));
+    res.status(responseStatus).json({error:{code:storage?'STORAGE_UNAVAILABLE':'INTERNAL_ERROR',
+        message:'Service unavailable.',requestId:req.requestId}});
 }

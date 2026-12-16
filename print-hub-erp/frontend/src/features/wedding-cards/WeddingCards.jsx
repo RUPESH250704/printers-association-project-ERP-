@@ -114,7 +114,17 @@ function WeddingCards({ initialCards, customers }) {
         ? cards
         : cards.filter((card) => card.category === selectedCategoryFilter);
 
-    const gridRef = useScrollReveal([filteredCards.length, selectedCategoryFilter]);
+    const [shown,setShown]=useState(36);
+    const gridRef = useScrollReveal([filteredCards.length, selectedCategoryFilter, shown]);
+    const sentinel=useRef(null);
+    useEffect(()=>{
+        if(!sentinel.current || !window.IntersectionObserver)return;
+        const observer=new IntersectionObserver(([entry])=>{
+            if(entry.isIntersecting)setShown(n=>n+36);
+        },{rootMargin:'400px'});
+        observer.observe(sentinel.current);
+        return ()=>observer.disconnect();
+    },[shown,filteredCards.length,selectedCategoryFilter]);
 
     /* ---- Form & PIN Handlers ---- */
     const handleChange = (e) => {
@@ -141,7 +151,19 @@ function WeddingCards({ initialCards, customers }) {
         setSwitching(true);
         try {
             const { generation } = session.getSnapshot();
-            const cards = await Promise.all(filteredCards.map(presentationCard));
+            if(filteredCards.length>250)throw new Error('Choose a category with up to 250 designs.');
+            const cards=[];
+            for(let i=0;i<filteredCards.length;i+=4){
+                cards.push(...await Promise.all(filteredCards.slice(i,i+4).map(async card=>{
+                    if(card.image || !card.imageUrl)return presentationCard(card);
+                    try{
+                        const blob=await privateFile(card.thumbnailUrl||card.imageUrl);
+                        const url=URL.createObjectURL(blob);
+                        try{return {...await presentationCard(card),image:await rasterizePreview(url)};}
+                        finally{URL.revokeObjectURL(url);}
+                    }catch{return presentationCard(card);}
+                })));
+            }
             const gallery = includeGallery && selectedCategoryFilter === 'All' ? await Promise.all(carousel.map(rasterizePreview)) : [];
             await session.startDisplay(cards, pin, generation, gallery);
             navigate('/wedding-cards/display', { replace: true });
@@ -152,6 +174,7 @@ function WeddingCards({ initialCards, customers }) {
 
     const submission = useRef(null);
     const handleOpenAddModal = () => {
+        setRemoveImage(false);
         submission.current = crypto.randomUUID();
         setEditingCardId(null);
         setCurrentStock(0);
@@ -188,19 +211,79 @@ function WeddingCards({ initialCards, customers }) {
         setImageFile(null);
     };
 
-    const [saving,setSaving] = useState(false);
     const [removeImage,setRemoveImage]=useState(false);
+    const [saving,setSaving] = useState(false);
     useEffect(()=>{
-        let active=true;
-        for(const card of initialCards.filter(c=>c.imageUrl)){
-            privateFile(card.imageUrl).then(blob=>{
-                const reader=new FileReader();
-                reader.onload=()=>{if(active)setCards(rows=>rows.map(c=>c.id===card.id && c.imageUrl===card.imageUrl?{...c,image:reader.result}:c));};
-                reader.readAsDataURL(blob);
-            }).catch(()=>{if(active)showToast('Could not load a private card image.');});
+        if(editingCardId && !imagePreview && !imageFile && !removeImage){
+            const image=cards.find(card=>card.id===editingCardId)?.image;
+            if(image)setImagePreview(image);
         }
-        return ()=>{active=false;};
-    },[initialCards]);
+    },[cards,editingCardId,imagePreview,imageFile,removeImage]);
+    const modalRef=useRef(null);
+    useEffect(()=>{
+        if(!modalOpen && !orderModalOpen)return;
+        const previous=document.activeElement;
+        modalRef.current?.focus({preventScroll:true});
+        return ()=>previous?.focus({preventScroll:true});
+    },[modalOpen,orderModalOpen]);
+    function modalKeys(e){
+        if(e.key==='Escape'&&!saving){
+            if(modalOpen)handleCloseModal();
+            else setOrderModalOpen(false);
+        }
+        if(e.key!=='Tab')return;
+        const fields=[...e.currentTarget.querySelectorAll('input,button,select,textarea,[tabindex="0"]')]
+            .filter(el=>!el.disabled && el.getClientRects().length);
+        if(e.shiftKey && [fields[0],e.currentTarget].includes(e.target)){
+            e.preventDefault();fields.at(-1)?.focus();
+        }else if(!e.shiftKey && e.target===fields.at(-1)){
+            e.preventDefault();fields[0]?.focus();
+        }
+    }
+    // Only fetch private artwork as cards approach the viewport.
+    useEffect(()=>{
+        const controller=new AbortController();
+        const queue=[];
+        let pending=0;
+        const load=()=>{
+            while(!controller.signal.aborted && pending<4 && queue.length){
+                const card=queue.shift();
+                pending++;
+                privateFile(card.thumbnailUrl||card.imageUrl,controller.signal).then(async blob=>{
+                    if(controller.signal.aborted)return;
+                    const url=URL.createObjectURL(blob);
+                    try{
+                        const image=blob.size>512*1024 && blob.type!=='image/gif'
+                            ? await rasterizePreview(url)
+                            : await new Promise((resolve,reject)=>{
+                                const reader=new FileReader();
+                                reader.onload=()=>resolve(reader.result);
+                                reader.onerror=reject;
+                                reader.readAsDataURL(blob);
+                            });
+                        if(!controller.signal.aborted)setCards(rows=>rows.map(c=>c.id===card.id && c.imageUrl===card.imageUrl?{...c,image}:c));
+                    }finally{URL.revokeObjectURL(url);}
+                }).catch(()=>{if(!controller.signal.aborted)showToast('Could not load a private card image.');})
+                    .finally(()=>{pending--;load();});
+            }
+        };
+        const targets=new Map();
+        const observer=window.IntersectionObserver && new IntersectionObserver(entries=>{
+            for(const entry of entries)if(entry.isIntersecting){
+                observer.unobserve(entry.target);
+                queue.push(targets.get(entry.target));
+            }
+            load();
+        },{rootMargin:'600px'});
+        gridRef.current?.querySelectorAll('.wc-card').forEach((el,i)=>{
+            const card=filteredCards[i];
+            if(!card?.imageUrl||card.image)return;
+            if(observer){targets.set(el,card);observer.observe(el);}
+            else queue.push(card);
+        });
+        load();
+        return ()=>{controller.abort();observer?.disconnect();};
+    },[initialCards,shown,selectedCategoryFilter,cards.length]);
 
     const handleSubmit = async e => {
         e.preventDefault();
@@ -212,11 +295,17 @@ function WeddingCards({ initialCards, customers }) {
             const old=cards.find(c=>c.id===editingCardId);
             const stock=old && form.addStock!=='' ? Math.max(0,currentStock+Number(form.addStock)) : Number(form.stock);
             const imageUrl=imageFile ? await upload(imageFile) : removeImage ? null : old?.imageUrl;
-            const data={title:form.title.trim(),category:form.category.trim(),description:form.description.trim(),
+            let thumbnailUrl,small;
+            if(imageFile?.size>512*1024 && imageFile.type!=='image/gif'){
+                small=await rasterizePreview(imagePreview);
+                const bytes=Uint8Array.from(atob(small.split(',')[1]),c=>c.charCodeAt(0));
+                if(bytes.length<imageFile.size)thumbnailUrl=await upload(new File([bytes],'preview.jpg',{type:'image/jpeg'}));
+            }
+            const data={thumbnailUrl,title:form.title.trim(),category:form.category.trim(),description:form.description.trim(),
                 stock,priceFrom:Number(form.price),imageUrl,previousStock:old?.stock,
                 ...(old ? {version:old.updatedAt} : {submissionId:submission.current})};
             const row=old?await api.put('/wedding-cards/'+old.id,data):await api.post('/wedding-cards',data);
-            const saved={...row,price:row.priceFrom,image:imagePreview};
+            const saved={...row,price:row.priceFrom,image:small||imagePreview};
             setCards(prev=>old?prev.map(c=>c.id===old.id?saved:c):[saved,...prev]);
             if(selectedCategoryFilter!=='All' && row.category!==selectedCategoryFilter)setSelectedCategoryFilter('All');
             handleCloseModal();
@@ -360,7 +449,7 @@ function WeddingCards({ initialCards, customers }) {
             <div className="wc-scene-fade" aria-hidden="true" />
             <div style={{display:switching?"none":"contents"}}>
             {/* Notification Toast */}
-            {toastMessage && <div className="wc-toast">{toastMessage}</div>}
+            {toastMessage && <div role="status" className="wc-toast">{toastMessage}</div>}
 
             {/* ===== Navbar ===== */}
             <header className="wc-topbar">
@@ -454,7 +543,7 @@ function WeddingCards({ initialCards, customers }) {
                 <CatalogHero images={carousel} />
 
                 {/* ===== Category Filter Bar ===== */}
-                <CategoryFilter categories={availableCategories} selected={selectedCategoryFilter} onChange={setSelectedCategoryFilter} />
+                <CategoryFilter categories={availableCategories} selected={selectedCategoryFilter} onChange={category=>{setShown(36);setSelectedCategoryFilter(category);}} />
 
                 {/* ===== Card Grid ===== */}
                 <div className="wc-grid" ref={gridRef}>
@@ -468,7 +557,7 @@ function WeddingCards({ initialCards, customers }) {
                             <p>No wedding cards found{selectedCategoryFilter !== 'All' ? ` for "${selectedCategoryFilter}" category` : ''}.</p>
                         </div>
                     ) : (
-                        filteredCards.map((card, index) => {
+                        filteredCards.slice(0,shown).map((card, index) => {
                             const stock = stockLabel(card.stock);
                             return (
                                 <div
@@ -525,6 +614,8 @@ function WeddingCards({ initialCards, customers }) {
                         })
                     )}
                 </div>
+                {shown<filteredCards.length && <button type="button" className="wc-filter-pill" ref={sentinel}
+                    onClick={()=>setShown(n=>n+36)}>Load more designs</button>}
             </main>
 
             </div>
@@ -537,7 +628,7 @@ function WeddingCards({ initialCards, customers }) {
                 submitLabel="Verify & Display Cards" onSubmit={startDisplay}
                 disabled={!filteredCards.length && !(includeGallery && carousel.length && selectedCategoryFilter === 'All')} onClose={() => setPinModalOpen(false)}>
                 {filteredCards.some(card=>card.imageUrl && !card.image) &&
-                    <p className="wc-pin-hint">Images that haven’t loaded will be shown as placeholders.</p>}
+                    <p className="wc-pin-hint">Images unavailable when display starts will be shown as placeholders.</p>}
                 {carousel.length > 0 && selectedCategoryFilter === 'All' && <label className="wc-gallery-choice">
                     <input type="checkbox" checked={includeGallery} onChange={event => setIncludeGallery(event.target.checked)} />
                     Include the {carousel.length} carousel previews
@@ -562,11 +653,11 @@ function WeddingCards({ initialCards, customers }) {
 
             {/* ===== Add / Edit Wedding Card Modal ===== */}
             {modalOpen && (
-                <div className="wc-modal-overlay" onClick={handleCloseModal}>
+                <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={modalOpen?"Wedding card":"Place order"} onKeyDown={modalKeys} className="wc-modal-overlay" onClick={()=>!saving && handleCloseModal()}>
                     <div className="wc-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="wc-modal-header">
                             <h2>{editingCardId ? 'Edit Wedding Card' : 'Add Wedding Card'}</h2>
-                            <button className="wc-modal-close" onClick={handleCloseModal}>
+                            <button aria-label="Close" disabled={saving} className="wc-modal-close" onClick={handleCloseModal}>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                     <line x1="18" y1="6" x2="6" y2="18" />
                                     <line x1="6" y1="6" x2="18" y2="18" />
@@ -591,7 +682,7 @@ function WeddingCards({ initialCards, customers }) {
                                     </div>
                                 ) : (
                                     <div className="wc-img-upload">
-                                        <input type="file" accept="image/*" onChange={handleImageChange} />
+                                        <input aria-label="Card image" type="file" accept="image/*" onChange={handleImageChange} />
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                                             <polyline points="17 8 12 3 7 8" />
@@ -608,7 +699,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Card Title</label>
                                     <input
-                                        type="text"
+                                        aria-label="Card Title" type="text"
                                         name="title"
                                         placeholder="Card title"
                                         value={form.title}
@@ -620,7 +711,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Category</label>
                                     <input
-                                        type="text"
+                                        aria-label="Category" type="text"
                                         name="category"
                                         list="category-suggestions"
                                         placeholder="Select or enter category"
@@ -642,7 +733,7 @@ function WeddingCards({ initialCards, customers }) {
                                     <div className="wc-field">
                                         <label>Buying Price (₹)</label>
                                         <input
-                                            type="number"
+                                            aria-label="Buying Price (₹)" type="number"
                                             name="price"
                                             placeholder="0.00"
                                             min="0"
@@ -654,7 +745,7 @@ function WeddingCards({ initialCards, customers }) {
                                     <div className="wc-field">
                                         <label>Initial Stock</label>
                                         <input
-                                            type="number"
+                                            aria-label="Initial Stock" type="number"
                                             name="stock"
                                             placeholder="0"
                                             min="0"
@@ -669,7 +760,7 @@ function WeddingCards({ initialCards, customers }) {
                                         <div className="wc-field">
                                             <label>Buying Price (₹)</label>
                                             <input
-                                                type="number"
+                                                aria-label="Buying Price (₹)" type="number"
                                                 name="price"
                                                 placeholder="0.00"
                                                 min="0"
@@ -695,7 +786,7 @@ function WeddingCards({ initialCards, customers }) {
                                             </label>
                                             <input
                                                 type="number"
-                                                name="addStock"
+                                                aria-label="Add stock" name="addStock"
                                                 placeholder="e.g. 50"
                                                 min="0"
                                                 value={form.addStock}
@@ -707,7 +798,7 @@ function WeddingCards({ initialCards, customers }) {
                                         <div className="wc-field">
                                             <label>New Total Stock</label>
                                             <input
-                                                type="number"
+                                                aria-label="New Total Stock" type="number"
                                                 name="stock"
                                                 placeholder="0"
                                                 min="0"
@@ -745,7 +836,7 @@ function WeddingCards({ initialCards, customers }) {
                             <div className="wc-field">
                                 <label>Description</label>
                                 <textarea
-                                    name="description"
+                                    aria-label="Description" name="description"
                                     placeholder="Brief description of the wedding card…"
                                     value={form.description}
                                     onChange={handleChange}
@@ -762,11 +853,11 @@ function WeddingCards({ initialCards, customers }) {
 
             {/* ===== Customer Order Modal ===== */}
             {orderModalOpen && orderingCard && (
-                <div className="wc-modal-overlay" onClick={() => setOrderModalOpen(false)}>
+                <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={modalOpen?"Wedding card":"Place order"} onKeyDown={modalKeys} className="wc-modal-overlay" onClick={() => !saving && setOrderModalOpen(false)}>
                     <div className="wc-modal wc-order-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="wc-modal-header">
                             <h2>Place Order - {orderingCard.title}</h2>
-                            <button className="wc-modal-close" onClick={() => setOrderModalOpen(false)}>
+                            <button aria-label="Close" disabled={saving} className="wc-modal-close" onClick={() => setOrderModalOpen(false)}>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                     <line x1="18" y1="6" x2="6" y2="18" />
                                     <line x1="6" y1="6" x2="18" y2="18" />
@@ -784,7 +875,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Quantity</label>
                                     <input
-                                        type="number"
+                                        aria-label="Quantity" type="number"
                                         name="quantity"
                                         min="1"
                                         max="10000000" value={orderForm.quantity}
@@ -795,7 +886,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Agreed Price (₹ / unit)</label>
                                     <input
-                                        type="number"
+                                        aria-label="Agreed Price (₹ / unit)" type="number"
                                         name="price"
                                         placeholder="Enter price"
                                         min="0"
@@ -811,7 +902,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Print Color Type</label>
                                     <select
-                                        name="colorType"
+                                        aria-label="Print Color Type" name="colorType"
                                         value={orderForm.colorType}
                                         onChange={handleOrderChange}
                                     >
@@ -822,7 +913,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Total Amount (₹)</label>
                                     <input
-                                        type="text"
+                                        aria-label="Total Amount (₹)" type="text"
                                         readOnly
                                         value={`₹${orderTotalAmount.toLocaleString('en-IN')}`}
                                         style={{ opacity: 0.85, cursor: 'not-allowed' }}
@@ -836,7 +927,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Enter Advance (₹)</label>
                                     <input
-                                        type="number"
+                                        aria-label="Enter Advance (₹)" type="number"
                                         name="advanceAmount"
                                         placeholder="e.g. 500"
                                         min="0"
@@ -852,7 +943,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Remaining Amount (₹)</label>
                                     <input
-                                        type="text"
+                                        aria-label="Remaining Amount (₹)" type="text"
                                         readOnly
                                         value={`₹${orderRemainingAmount.toLocaleString('en-IN')}`}
                                         style={{ opacity: 0.85, cursor: 'not-allowed' }}
@@ -866,7 +957,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Date Ordered</label>
                                     <input
-                                        type="date"
+                                        aria-label="Date Ordered" type="date"
                                         name="dateOrdered"
                                         value={orderForm.dateOrdered}
                                         onChange={handleOrderChange}
@@ -876,7 +967,7 @@ function WeddingCards({ initialCards, customers }) {
                                 <div className="wc-field">
                                     <label>Expected Delivery Date</label>
                                     <input
-                                        type="date"
+                                        aria-label="Expected Delivery Date" type="date"
                                         name="expectedDeliveryDate"
                                         min={orderForm.dateOrdered} value={orderForm.expectedDeliveryDate}
                                         onChange={handleOrderChange}
@@ -904,7 +995,7 @@ function WeddingCards({ initialCards, customers }) {
                                 </div>
 
                                 <textarea
-                                    name="description"
+                                    aria-label="Description and printing text" name="description"
                                     placeholder="Enter wedding invitation details, bride & groom names, function details..."
                                     value={orderForm.description}
                                     onChange={handleOrderChange}

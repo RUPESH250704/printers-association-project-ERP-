@@ -17,7 +17,7 @@ const catalogFields = {
 const schemas = {
     services: z.object({ ...catalogFields, previousStock:z.int().min(0).max(2147483647).optional(), stock:z.int().min(0).max(2147483647).optional(),
         details:z.object({unit:z.string(),type:z.string(),swatch:z.string(),gsm:z.string(),surface:z.string(),packSize:z.string(),spec:z.string(),finish:z.string()}).partial().optional(), name: z.string().trim().min(1).max(250), basePrice: price.optional() }),
-    weddingCards: z.object({ ...catalogFields, stock:z.int().min(0).max(2147483647).optional(), previousStock:z.int().min(0).max(2147483647).optional(), title: z.string().trim().min(1).max(250), priceFrom: price.optional() }),
+    weddingCards: z.object({ ...catalogFields, thumbnailUrl:imageUrl, stock:z.int().min(0).max(2147483647).optional(), previousStock:z.int().min(0).max(2147483647).optional(), title: z.string().trim().min(1).max(250), priceFrom: price.optional() }),
     stockHistory: z.object({ category:z.string().optional(), unitPrice:price.optional(), itemName: z.string().trim().min(1).max(250), quantity: z.int().positive().max(10000000), type: z.enum(['IN','OUT','REQUEST']), notes: z.string().optional() }),
 };
 export function resourceRoutes(kind, { writeRoles = ['ADMIN', 'USER'], allowUpdate = true, allowDelete = true } = {}) {

@@ -107,6 +107,10 @@ async function references(tx){
         for(const row of await tx[model].findMany({where:{imageUrl:{not:null}},select:{id:true,imageUrl:true}}))
             add(catalogImagePath(row.imageUrl),model+'/'+row.id);
     }
+    // Older recovery sets predate the optional preview column.
+    for(const row of await tx.$queryRaw`SELECT id,to_jsonb(c)->>'thumbnailUrl' AS "thumbnailUrl"
+        FROM "WeddingCard" c WHERE to_jsonb(c)->>'thumbnailUrl' IS NOT NULL`)
+        add(row.thumbnailUrl,'thumbnail/'+row.id);
     for(const row of await tx.order.findMany({select:{id:true,print:true}})){
         if(row.print?.attachmentUrl)add(row.print.attachmentUrl,'order/'+row.id);
         else if(row.print?.attachmentName)unrecoverable.push(row.id);

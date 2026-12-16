@@ -8,14 +8,53 @@ import { BusinessTools, OrderActions, FinalPayment } from './BusinessTools';
 
 const STATUS_OPTIONS = ['Designing', 'Printing', 'Packing', 'Ready', 'Paid & Complete'];
 
-export default function Orders({records,customers,today}) {
+function OrderDetails({label,number,children}){
+    const [opened,setOpened]=useState(false);
+    return <details onToggle={e=>{if(e.currentTarget.open)setOpened(true);}}>
+        <summary>{label}</summary><p>{number}</p>{opened && children()}
+    </details>;
+}
+
+export default function Orders({records,customers:initialCustomers,today,summary:initialSummary}) {
     const navigate = useNavigate();
 
     const [activeView, setActiveView] = useState('active'); // 'active' | 'completed'
     const [rows,setRows]=useState(records);
+    const [customers,setCustomers]=useState(initialCustomers);
+    const [summary,setSummary]=useState(initialSummary);
+    const [pendingView,setPendingView]=useState(null);
+    const loading=pendingView!==null;
     const [tool,setTool]=useState('');
     const orders=rows.filter(o=>!o.completedAt && !o.cancelled);
-    const updateRow=next=>setRows(prev=>prev.map(row=>row.id===next.id?next:row));
+    function updateRow(next){
+        const old=rows.find(row=>row.id===next.id);
+        if(old && summary){
+            const active=o=>Number(!o.completedAt && !o.cancelled);
+            const advance=o=>active(o)*(o.advanceAmount||0);
+            const change=(value,before,after)=>(Math.round(value*100)-Math.round(before*100)+Math.round(after*100))/100;
+            setSummary(prev=>prev && ({...prev,active:prev.active+active(next)-active(old),
+                completed:prev.completed+Number(!!next.completedAt)-Number(!!old.completedAt),
+                advances:change(prev.advances,advance(old),advance(next)),
+                outstanding:change(prev.outstanding,old.remainingAmount,next.remainingAmount)}));
+        }
+        setRows(prev=>prev.map(row=>row.id===next.id?next:row));
+    }
+    async function navigateOrders(view,page=1,nextTool=''){
+        if(loading||busy)return;
+        if(!tool && !nextTool && view===activeView && page===summary?.page)return;
+        const browse=['Customers','Deliveries','Outstanding'].includes(nextTool);
+        if(nextTool && (!browse || !summary)){setTool(nextTool);return;}
+        setPendingView(view);
+        try{
+            const data=await api.get('/reference/orders',{params:browse?{}:{view,page,limit:50}});
+            setRows(data.records);
+            setCustomers(data.customers);
+            setSummary(data.summary);
+            setActiveView(view);
+            setTool(nextTool);
+        }catch(error){showToast(error.message);}
+        finally{setPendingView(null);}
+    }
     const completedOrders=rows.filter(o=>o.completedAt);
     const [busy,setBusy]=useState(false);
     const [toastMessage, setToastMessage] = useState('');
@@ -39,27 +78,23 @@ export default function Orders({records,customers,today}) {
     }, []);
 
     async function save(order,changes,file) {
-        if(busy)return;
+        if(busy||loading)return;
         setBusy(true);
         try{
             if(file?.size) Object.assign(changes.print,{attachmentUrl:await upload(file),attachmentName:file.name});
             const updated=await changeOrder(order,changes);
-            setRows(prev=>[updated,...prev.filter(o=>o.id!==order.id)]);
+            updateRow(updated);
             showToast(changes.complete?'Order moved to Completed Orders.':'Order updated.');
         }catch(error){showToast(error.status===404?'Order changed. Reload and try again.':error.message);}
         finally{setBusy(false);}
     }
     async function cancel(order){
-        if(busy || !window.confirm('Cancel order for '+order.cardTitle+'?'))return;
+        if(busy || loading || !window.confirm('Cancel order for '+order.cardTitle+'?'))return;
         setBusy(true);
         try {
             await api.delete('/orders/'+order.id+'?version='+encodeURIComponent(order.version));
             updateRow({...order,cancelled:true,status:'Cancelled',remainingAmount:0});
-            try{
-                const {records:history}=await api.get('/reference/orders');
-                setRows(history);
-                showToast('Order cancelled.');
-            }catch{showToast('Order cancelled. Refresh to load the latest history.');}
+            showToast('Order cancelled.');
         } catch(error){showToast(error.status===404?'Order changed. Reload and try again.':error.message);}
         finally{setBusy(false);}
     }
@@ -73,8 +108,7 @@ export default function Orders({records,customers,today}) {
         }catch(error){showToast(error.message);}
     }
     function details(order){
-        return <details><summary>{order.cardTitle} {order.customer?.name}</summary>
-            <p>{order.orderNo}</p>
+        return <OrderDetails number={order.orderNo} label={<>{order.cardTitle} {order.customer?.name}</>}>{()=><>
             <OrderActions order={order} update={updateRow} today={today}/>
             <p>{order.description} · {order.expectedDeliveryDate}</p>
             {order.attachmentUrl?<button onClick={()=>download(order)}>{order.attachmentName}</button>:order.attachmentName}
@@ -89,32 +123,33 @@ export default function Orders({records,customers,today}) {
                     <div key={key}><label>{['Quantity','Unit price','Advance','Ordered','Delivery','Description'][i]}
                         <input name={key} defaultValue={order[key]} type={i<3?'number':i<5?'date':'text'}
                             readOnly={key==='advanceAmount'} min={i===0?1:0} step={i===0?1:'0.01'} required={i<4}/></label></div>)}
-                <select name="customerId" defaultValue={order.customerId||''}><option value="">Walk-in</option>
+                <select aria-label="Order customer" name="customerId" defaultValue={order.customerId||''}><option value="">Walk-in</option>
                     {order.customerId && !customers.some(c=>c.id===order.customerId) &&
                         <option value={order.customerId}>{order.customer?.name} (archived)</option>}
                     {customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
-                <select name="colorType" defaultValue={order.colorType}><option value="single">Single</option><option value="multi">Multi</option></select>
-                <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png"/>
+                <select aria-label="Colour type" name="colorType" defaultValue={order.colorType}><option value="single">Single</option><option value="multi">Multi</option></select>
+                <input aria-label="Replace attachment" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png"/>
                 <button disabled={busy}>Save order</button>
             </form>}
             {!order.completedAt && session.getSnapshot().user?.role==='ADMIN' &&
                 <button type="button" disabled={busy} onClick={()=>cancel(order)}>Cancel order</button>}
-        </details>;
+        </>}</OrderDetails>;
     }
 
     const orderStats = useMemo(() => {
+        if(summary)return {totalActive:summary.active,totalOutstanding:summary.outstanding,totalAdvanceCollected:summary.advances};
         const totalActive = orders.length;
         const totalOutstanding = rows.reduce((sum,o)=>sum+Math.round(o.remainingAmount*100),0)/100;
         const totalAdvanceCollected = orders.reduce((sum, o) => sum + (o.advanceAmount || 0), 0);
         return { totalActive, totalOutstanding, totalAdvanceCollected };
-    }, [orders]);
+    }, [orders,summary,rows]);
 
     return (
         <div className="ord-page">
             <WeddingCeremonyScene className="ord-scene-canvas" />
             <div className="ord-scene-fade" aria-hidden="true" />
 
-            {toastMessage && <div className="ord-toast">{toastMessage}</div>}
+            {toastMessage && <div role="status" className="ord-toast">{toastMessage}</div>}
 
             {/* ===== Top Navbar ===== */}
             <header className="ord-topbar">
@@ -250,30 +285,37 @@ export default function Orders({records,customers,today}) {
 
                     <div className="ord-tab-bar">
                         <button
-                            className={`ord-tab-btn ${activeView === 'active' ? 'active' : ''}`}
-                            onClick={() => {setTool('');setActiveView('active');}}
+                            disabled={loading||busy} className={`ord-tab-btn ${(pendingView??activeView) === 'active' ? 'active' : ''}`}
+                            onClick={() => navigateOrders('active')}
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <circle cx="12" cy="12" r="10" />
                                 <polyline points="12 6 12 12 16 14" />
                             </svg>
-                            <span>Active Orders ({orders.length})</span>
+                            <span>Active Orders ({summary?.active??orders.length})</span>
                         </button>
                         <button
-                            className={`ord-tab-btn ${activeView === 'completed' ? 'active' : ''}`}
-                            onClick={() => {setTool('');setActiveView('completed');}}
+                            disabled={loading||busy} className={`ord-tab-btn ${(pendingView??activeView) === 'completed' ? 'active' : ''}`}
+                            onClick={() => navigateOrders('completed')}
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                                 <polyline points="22 4 12 14.01 9 11.01" />
                             </svg>
-                            <span>Completed Orders ({completedOrders.length})</span>
+                            <span>Completed Orders ({summary?.completed??completedOrders.length})</span>
                         </button>
                     </div>
                 </div>
 
-                <BusinessTools {...{tool,setTool,rows,customers,today,update:updateRow}}/>
-                {!tool && <>
+                <BusinessTools {...{tool,setTool:next=>navigateOrders(activeView,1,next),rows,customers,today,update:updateRow}}/>
+                {loading && <p role="status">Loading orders…</p>}
+                {!tool && summary && (summary.page>1 || summary[activeView]>summary.limit) &&
+                    <nav className="biz-tools" aria-label="Order pages">
+                        <button disabled={loading||summary.page===1} onClick={()=>navigateOrders(activeView,summary.page-1)}>Previous</button>
+                        <span>Page {summary.page}</span>
+                        <button disabled={loading||summary.page*summary.limit>=summary[activeView]} onClick={()=>navigateOrders(activeView,summary.page+1)}>Next</button>
+                    </nav>}
+                {!tool && <div style={{display:loading?'none':'contents'}} inert={loading?'':undefined}>
                 {activeView === 'active' && (
                     <div className="ord-kpi-grid">
                         <div className="ord-kpi-card">
@@ -330,11 +372,11 @@ export default function Orders({records,customers,today}) {
                                                     </span>
                                                 </td>
                                                 <td className="ord-mono-cell">₹{order.totalAmount.toLocaleString('en-IN')}</td>
-                                                <td className="ord-mono-cell ord-advance-cell">₹{order.advanceAmount.toLocaleString('en-IN')}</td>
+                                                <td className="ord-mono-cell ord-advance-cell">₹{(order.advanceAmount??0).toLocaleString('en-IN')}</td>
                                                 <td className="ord-mono-cell ord-remaining-cell">₹{order.remainingAmount.toLocaleString('en-IN')}</td>
                                                 <td>
                                                     <select
-                                                        className="ord-status-select" disabled={busy}
+                                                        aria-label={`Status for ${order.cardTitle}`} className="ord-status-select" disabled={busy}
                                                         value={order.status}
                                                         onChange={(e) => save(order,{status:e.target.value})}
                                                     >
@@ -400,7 +442,7 @@ export default function Orders({records,customers,today}) {
                                                     </span>
                                                 </td>
                                                 <td className="ord-mono-cell">₹{order.totalAmount.toLocaleString('en-IN')}</td>
-                                                <td className="ord-mono-cell ord-advance-cell">₹{order.advanceAmount.toLocaleString('en-IN')}</td>
+                                                <td className="ord-mono-cell ord-advance-cell">₹{(order.advanceAmount??0).toLocaleString('en-IN')}</td>
                                                 <td className="ord-mono-cell">₹{order.remainingAmount.toLocaleString('en-IN')}</td>
                                                 <td>
                                                     <span className="ord-status-badge-complete">{order.remainingAmount>0?"Completed · balance due":order.status}</span>
@@ -413,7 +455,7 @@ export default function Orders({records,customers,today}) {
                         </div>
                     </div>
                 )}
-                </>}
+                </div>}
             </main>
         </div>
     );

@@ -7,7 +7,7 @@ export default function StaffScreen({ name, component: Screen }) {
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
         const controller = new AbortController();
-        api.get('/reference/' + name, { signal: controller.signal }).then(
+        api.get('/reference/' + name, { signal: controller.signal, params:name==='orders'?{page:1,limit:50}:undefined }).then(
             data => { if (!controller.signal.aborted) setReference(data); },
             () => { if (!controller.signal.aborted) setFailed(true); },
         );

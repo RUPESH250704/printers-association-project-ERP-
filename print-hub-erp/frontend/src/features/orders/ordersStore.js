@@ -10,9 +10,9 @@ export async function upload(file) {
     pendingUploads.set(file,url);
     return url;
 }
-export async function privateFile(path) {
+export async function privateFile(path,signal) {
     if (!path?.startsWith('/api/upload/')) throw new Error('Invalid attachment');
-    return api.get(path.slice(4),{responseType:'blob'});
+    return api.get(path.slice(4),{responseType:'blob',signal});
 }
 export async function addOrder(order) {
     const {attachmentFile, customerId, submissionId, advanceMethod, ...print}=order;

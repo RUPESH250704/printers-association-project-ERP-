@@ -1,3 +1,4 @@
+import { pagination, sortBy } from '../utils/pagination.js';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -46,8 +47,27 @@ function view(row) {
         status:cancelled?'Cancelled':row.status==='COMPLETED'?'Paid & Complete':p.status || (row.status==='PENDING'?'Designing':'Printing'),
         completedAt:row.status==='COMPLETED'?row.completedAt || row.updatedAt:null, editable:!!row.print && !row.print.legacy };
 }
-const orders = (history=false) => db.order.findMany({where:history?{}:{status:{not:'CANCELLED'}},include:orderInclude,orderBy:{createdAt:'desc'}});
-router.get('/reference/orders',handle(async()=>({records:(await orders(true)).map(view),today:day(new Date()),customers:await db.customer.findMany({where:{isActive:true}})})));
+const contacts={id:true,name:true,phone:true,address:true,company:true,email:true};
+const newest=[{createdAt:'desc'},{id:'desc'}];
+router.get('/reference/orders',handle(async({query})=>{
+    const {page,limit,skip}=pagination(query);
+    if(query.view!==undefined && !['active','completed'].includes(query.view))invalid();
+    const paged=query.page!==undefined||query.limit!==undefined||query.view!==undefined;
+    const where=query.view==='completed'?{status:'COMPLETED'}:{status:{notIn:['COMPLETED','CANCELLED']}};
+    const [records,customers,totals]=await db.$transaction([
+        db.order.findMany({include:orderInclude,orderBy:newest,...(paged && {where,skip,take:limit})}),
+        db.customer.findMany({where:{isActive:true},select:paged?{id:true,name:true}:contacts}),
+        ...(paged?[db.$queryRaw`
+            SELECT count(*) FILTER (WHERE status <> 'COMPLETED')::int active,
+                count(*) FILTER (WHERE status = 'COMPLETED')::int completed,
+                coalesce(sum((print->>'advanceAmount')::numeric) FILTER (WHERE status <> 'COMPLETED'),0) advances,
+                coalesce(sum("totalExact"),0) - (SELECT coalesce(sum(p.amount),0) FROM "Payment" p
+                    JOIN "Order" o ON o.id=p."orderId" WHERE o.status <> 'CANCELLED') outstanding
+            FROM "Order" WHERE status <> 'CANCELLED'`]:[])
+    ],{isolationLevel:'RepeatableRead'});
+    return {records:records.map(view),today:day(new Date()),customers,
+        ...(paged && {summary:{...totals[0],page,limit}})};
+}));
 router.post('/print-orders',validate(z.object({print,customerId:qty.nullish(),submissionId:z.uuid(),advanceMethod:method.optional()})),handle(({body,user})=>
     db.$transaction(async tx=>{
         if (!qty.safeParse(body.print.cardId).success || body.print.status !== 'Designing') invalid();
@@ -93,18 +113,29 @@ router.put('/print-orders/:id',validate(change),handle(({params,body,user})=>db.
     return view(await tx.order.update({where:{id,updatedAt:new Date(body.version),status:row.status},data,include:orderInclude}));
 })));
 router.get('/reference/wedding-cards',handle(async()=>({
-    initialCards:(await db.weddingCard.findMany({where:{isActive:true},orderBy:{id:'desc'}})).map(c=>({
+    initialCards:(await db.weddingCard.findMany({where:{isActive:true},orderBy:{id:'desc'},select:{id:true,title:true,category:true,priceFrom:true,imageUrl:true,thumbnailUrl:true,stock:true,description:true,updatedAt:true}})).map(c=>({
         ...c, imageUrl:catalogImagePath(c.imageUrl),price:c.priceFrom??0,category:c.category||'',description:c.description||''})),
-    customers:await db.customer.findMany({where:{isActive:true},orderBy:{name:'asc'}})
+    customers:await db.customer.findMany({where:{isActive:true},select:{id:true,name:true,phone:true},orderBy:[{name:'asc'},{id:'asc'}]})
 })));
 router.get('/reference/dashboard',handle(async()=>({timeframes:await timeframes()})));
 router.get('/reference/services',handle(async()=>{
-    const [services,history,purchases,rows]=await Promise.all([db.service.findMany({where:{isActive:true},orderBy:{id:'asc'}}),
-        db.stockHistory.findMany({orderBy:{createdAt:'desc'}}),db.inkPurchase.findMany({orderBy:{date:'desc'}}),orders()]);
+    const [services,history,purchases,bestSellers]=await Promise.all([db.service.findMany({where:{isActive:true},orderBy:{id:'asc'}}),
+        db.stockHistory.findMany({orderBy:newest,select:{id:true,itemName:true,createdAt:true,category:true,type:true,unitPrice:true,quantity:true,notes:true}}),
+        db.inkPurchase.findMany({orderBy:{date:'desc'}}),
+        db.$queryRaw`
+            WITH jobs AS (
+                SELECT o.id,o."createdAt",
+                    coalesce(o.print->>'cardTitle',string_agg(i.description,', ' ORDER BY i.id),o."orderNo") title,
+                    coalesce((o.print->>'quantity')::numeric,sum(i.quantity),0) quantity
+                FROM "Order" o LEFT JOIN "OrderItem" i ON i."orderId"=o.id AND o.print IS NULL
+                WHERE o.status <> 'CANCELLED' GROUP BY o.id
+            )
+            SELECT title,count(*)::int count,sum(quantity) qty FROM jobs WHERE title<>''
+            GROUP BY title ORDER BY qty DESC,count DESC,max("createdAt") DESC,max(id) DESC LIMIT 3`]);
     const products=services.map(s=>({...s.details,updatedAt:s.updatedAt,details:s.details,description:s.description,stock:s.stock,id:s.id,name:s.name,category:s.category,desc:s.description??s.details?.desc,
         basePrice:s.basePrice??0,pricePerReam:s.basePrice??0,currentReams:s.stock,stockKg:s.stock}));
     return {inks:products.filter(s=>s.category==='Ink'),papers:products.filter(s=>s.category==='Paper'),
-        services:products.filter(s=>!['Ink','Paper'].includes(s.category)),purchases,allOrders:rows.map(view),
+        services:products.filter(s=>!['Ink','Paper'].includes(s.category)),purchases,bestSellers,
         history:history.map(s=>({...s,cardTitle:s.itemName,category:s.category||'General',date:day(s.createdAt),
             totalValue:s.unitPrice.times(s.quantity).toNumber()*(s.type==='OUT'?-1:1)}))};
 }));
@@ -186,9 +217,35 @@ router.post('/print-orders/:id/invoice',handle(({params,user})=>db.$transaction(
     await activity(tx,user.id,'Invoice generated',invoice.id);
     return invoice;
 })));
-router.get('/invoices',handle(()=>db.invoice.findMany({orderBy:{id:'desc'}})));
+function archive(query,invoices=false){
+    const where={};
+    if(query.search!==undefined){
+        if(typeof query.search!=='string'||query.search.length>250)invalid();
+        const text=query.search.trim();
+        if(invoices){
+            const id=Number(text.replace(/^INV-/i,''));
+            where.OR=[{snapshot:{path:['customer','name'],string_contains:text}},
+                {snapshot:{path:['orderNo'],string_contains:text}}];
+            if(Number.isInteger(id)&&id>0&&id<=2147483647)where.OR.push({id});
+        }else where.action={contains:text,mode:'insensitive'};
+    }
+    if(query.before===undefined)return where;
+    const id=Number(query.before);
+    if(typeof query.before!=='string'||!Number.isSafeInteger(id)||id<1||id>2147483647)invalid();
+    return {...where,id:{lt:id}};
+}
+router.get('/invoices',handle(({query})=>db.invoice.findMany({where:archive(query,true),orderBy:{id:'desc'},take:100})));
+router.get('/payments',handle(({query})=>{
+    const parsed=z.object({orderId:z.coerce.number().int().positive().max(2147483647).optional(),
+        method:method.optional(),search:z.string().max(250).optional()}).safeParse(query);
+    if(!parsed.success)invalid();
+    const {orderId,method:paidBy,search}=parsed.data;
+    const {skip,limit}=pagination(query);
+    return db.payment.findMany({where:{orderId,method:paidBy,...(search && {reference:{contains:search,mode:'insensitive'}})},
+        orderBy:sortBy(query,['createdAt','paidOn','amount']),take:limit,skip});
+}));
 router.get('/activity',admin,handle(({query})=>db.activity.findMany({orderBy:{id:'desc'},take:100,
-    ...(typeof query.before==='string' && /^[1-9]\d{0,8}$/.test(query.before) && {where:{id:{lt:Number(query.before)}}}),
+    where:archive(query),
     include:{employee:{select:{name:true}}}})));
 router.get('/reports',handle(({query})=>{
     const range=z.object({from:date,to:date}).safeParse(query);

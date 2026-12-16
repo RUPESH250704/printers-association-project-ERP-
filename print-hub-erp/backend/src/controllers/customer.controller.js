@@ -22,7 +22,7 @@ export const customerController = {
 
     getAll: async (req, res, next) => {
         try {
-            const customers = await customerService.getAllCustomers();
+            const customers = await customerService.getAllCustomers(req.query);
             res.json(customers);
         } catch (error) {
             next(error);

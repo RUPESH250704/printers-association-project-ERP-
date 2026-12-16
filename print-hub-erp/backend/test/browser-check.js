@@ -1009,3 +1009,156 @@ test('private storage rejects invalid uploads, fails closed and verifies replace
     }
     await locked.close();
 });
+
+if(process.env.ERP_PERF_DB && process.env.ERP_PERF_DB===process.env.ERP_TEST_DB)
+test('bounded shop workload with two independent sessions',async t=>{
+    const rows=Array.from({length:2000},(_,i)=>i+1);
+    const day=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'});
+    await prisma.customer.createMany({data:rows.map(i=>({name:'Shop '+i}))});
+    const customers=await prisma.customer.findMany();
+    await prisma.weddingCard.createMany({data:rows.map(i=>({title:'Design '+i,stock:20,category:'Royal',priceFrom:10}))});
+    await prisma.stockHistory.createMany({data:rows.map(i=>({itemName:'Design '+i,type:'IN',quantity:20,unitPrice:5}))});
+    await prisma.order.createMany({data:rows.map(i=>({orderNo:'TEST-'+i,total:100,customerId:customers[i-1].id,
+        print:{quantity:10,cardTitle:'Design '+i,dateOrdered:day,description:'Invitation',status:'Designing'}}))});
+    const orders=await prisma.order.findMany({select:{id:true}});
+    await prisma.payment.createMany({data:orders.map(({id})=>({orderId:id,submissionId:'test-'+id,amount:20,method:'Cash',paidOn:new Date(day)}))});
+    await prisma.invoice.createMany({data:orders.map(({id})=>({orderId:id,snapshot:{total:100}}))});
+    const sessions=[];
+    for(const role of ['ADMIN','USER']){
+        const {page}=await openCounter(t);
+        await page.setViewportSize({width:820,height:1024});
+        await page.addInitScript(()=>{
+            const observer=new MutationObserver(()=>{
+                if(!document.querySelector('.ph-stat-revenue .ph-stat-value'))return;
+                window.readyBytes=performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.js'))
+                    .reduce((sum,r)=>sum+r.decodedBodySize,0);
+                observer.disconnect();
+            });
+            observer.observe(document,{childList:true,subtree:true});
+        });
+        const start=performance.now();
+        await page.goto(origin+'/dashboard');
+        await page.locator('input[name=email]').waitFor();
+        const loginMs=performance.now()-start;
+        const headers=page.waitForRequest(r=>r.url().includes('/reference/dashboard'));
+        const begin=performance.now();
+        await login(page,role);
+        await page.locator('.ph-stat-revenue .ph-stat-value').waitFor();
+        const dashboardMs=performance.now()-begin;
+        const authorization=(await (await headers).allHeaders()).authorization;
+        assert.ok(authorization);
+        sessions.push(async path=>{
+            const response=await fetch(origin+'/api/'+path,{headers:{authorization}});
+            assert.equal(response.status,200);
+            return response.text();
+        });
+        const js=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.js')).reduce((sum,r)=>sum+r.decodedBodySize,0));
+        console.log('PERF at dashboard render',await page.evaluate(()=>window.readyBytes));
+        const startCards=performance.now();
+        await page.goto(origin+'/wedding-cards');
+        await page.locator('.wc-card').first().waitFor({timeout:30000});
+        console.log('PERF',role,Math.round(loginMs),Math.round(dashboardMs),js,Math.round(performance.now()-startCards),await page.locator('.wc-card').count());
+        assert.ok(await page.locator('.wc-btn-add').evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+        await page.locator('.wc-card').last().scrollIntoViewIfNeeded();
+        await page.waitForFunction(()=>document.querySelectorAll('.wc-card').length>36);
+        await page.goto(origin+'/orders');
+        await page.getByText('Page 1',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Next',exact:true}).click();
+        await page.getByText('Page 2',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Outstanding',exact:true}).click();
+        await page.getByLabel('Search records').fill('Design 2000');
+        await page.locator('.biz-panel summary').filter({hasText:'Design 2000'}).waitFor();
+        await page.close();
+    }
+    for(const path of ['reference/dashboard','reference/services','reference/orders?page=1&limit=50','reference/wedding-cards','invoices']){
+        const times=[];
+        let text;
+        for(let i=0;i<3;i++){
+            const start=performance.now();
+            [text]=await Promise.all(sessions.map(get=>get(path)));
+            times.push(Math.round(performance.now()-start));
+        }
+        console.log('PERF',path,times.sort((a,b)=>a-b)[1],Buffer.byteLength(text),Math.round(process.memoryUsage().rss/1048576));
+        if(path.startsWith('reference/orders')){
+            const first=JSON.parse(text);
+            assert.equal(first.records.length,50);
+            assert.equal(first.summary.outstanding,160000);
+            assert.equal(first.summary.active,2000);
+            const second=JSON.parse(await sessions[0]('reference/orders?page=2&limit=50'));
+            assert.ok(second.records.every(r=>!first.records.some(o=>o.id===r.id)));
+        }
+        if(path==='reference/dashboard')assert.equal(JSON.parse(text).timeframes['7d'].stats.orders,'2,000');
+    }
+    const get=async path=>JSON.parse(await sessions[0](path));
+    assert.equal((await get('customers?page=1&search=Shop%202000')).pagination.total,1);
+    assert.equal((await get('payments?method=Cash&sort=amount&limit=10')).length,10);
+    assert.equal((await get('invoices?search=INV-000001')).length,1);
+    const invoices=await get('invoices');
+    assert.equal(invoices.length,100);
+    assert.ok((await get('invoices?before='+invoices.at(-1).id)).every(i=>i.id<invoices.at(-1).id));
+    assert.equal((await get('stock-history?search=Design%202000&sort=itemName')).pagination.total,1);
+    assert.equal((await get('wedding-cards?search=Design%202000&sort=title')).pagination.total,1);
+    assert.equal((await get('orders?search=TEST-2000&sort=total')).pagination.total,1);
+    const report=await get('reports?from='+day+'&to='+day);
+    assert.equal(report.totals.sales,200000);
+    assert.equal(report.totals.outstanding,160000);
+});
+
+test('tablet staff can retry a slow failed page and browse a private thumbnail',async t=>{
+    const {page}=await openCounter(t);
+    await page.setViewportSize({width:820,height:1024});
+    let resume;
+    const delay=new Promise(resolve=>{resume=resolve;});
+    await page.route('**/api/reference/dashboard',async route=>{
+        await delay;
+        await route.fulfill({status:503,json:{}});
+    },{times:1});
+    await page.goto(origin+'/dashboard');
+    await login(page,'ADMIN');
+    await page.locator('.session-loading').waitFor();
+    resume();
+    await page.getByRole('button',{name:'Retry'}).click();
+    await page.locator('.ph-stat-revenue .ph-stat-value').waitFor();
+    await page.locator('.ph-scene-canvas canvas').waitFor({state:'attached'});
+    await page.goto(origin+'/wedding-cards');
+    const face=page.getByRole('button',{name:'Preview design 1',exact:true});
+    await face.focus();
+    await page.keyboard.press('Enter');
+    await page.getByLabel('Close preview').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Close preview').waitFor({state:'detached'});
+    await page.locator('.wc-btn-add').click();
+    await page.keyboard.press('Escape');
+    await page.locator('.wc-modal').waitFor({state:'detached'});
+    await page.locator('.wc-btn-add').click();
+    const modal=page.locator('.wc-modal');
+    const image=Buffer.from(await page.evaluate(()=>{
+        const c=document.createElement('canvas');
+        c.width=900;c.height=700;
+        const ctx=c.getContext('2d');
+        const pixels=ctx.createImageData(c.width,c.height);
+        for(let i=0;i<pixels.data.length;i+=4){
+            pixels.data[i]=Math.random()*255;
+            pixels.data[i+1]=Math.random()*255;
+            pixels.data[i+3]=255;
+        }
+        ctx.putImageData(pixels,0,0);
+        return c.toDataURL().split(',')[1];
+    }),'base64');
+    assert.ok(image.length>512*1024);
+    await modal.getByLabel('Card image').setInputFiles({name:'proof.png',mimeType:'image/png',buffer:image});
+    await modal.getByLabel('Card Title').fill('Tablet proof');
+    await modal.locator('[name=category]').fill('Royal');
+    await modal.locator('[name=price]').fill('20');
+    await modal.locator('[name=stock]').fill('1');
+    await modal.locator('[type=submit]').click();
+    await modal.waitFor({state:'detached'});
+    const card=await prisma.weddingCard.findFirstOrThrow({where:{title:'Tablet proof'}});
+    assert.ok(card.thumbnailUrl && card.thumbnailUrl!==card.imageUrl);
+    assert.deepEqual(await readFile(join(uploadRoot,'image',card.imageUrl.split('/').at(-1))),image);
+    const files=[];
+    page.on('request',r=>{if(r.url().includes('/api/upload/'))files.push(new URL(r.url()).pathname);});
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('img[alt="Tablet proof"]')?.naturalWidth===640);
+    assert.ok(files.includes(card.thumbnailUrl)&&!files.includes(card.imageUrl));
+});

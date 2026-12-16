@@ -5,23 +5,29 @@ const trend = (value,prev) => prev ? ((value-prev)*100/prev).toFixed(1)+'%' : 'â
 export async function timeframes() {
     const today = Date.parse(day(new Date()));
     const index = value => (today-Date.parse(value))/86400000;
-    const daily = Array.from({length:180},(_,i)=>({date:new Date(today-i*86400000).toLocaleDateString('en-US',
-        {timeZone:'UTC',month:'short',day:'numeric'}),volume:0,completed:0,revenue:0,invested:0}));
-    const [orders,stock,ink,payments]=await db.$transaction([
-        db.order.findMany({where:{status:{not:'CANCELLED'}}}),
-        db.stockHistory.findMany({where:{type:'IN'}}),db.inkPurchase.findMany(),db.payment.findMany({where:{paidOn:{not:null}}})
-    ],{isolationLevel:'RepeatableRead'});
-    for(const o of orders){
-        const point=daily[index(o.print?.dateOrdered || day(o.createdAt))];
-        if(point){point.volume++;if(o.status==='COMPLETED')point.completed++;}
-    }
-    for(const p of payments){
-        const paid=daily[index(day(p.paidOn))];
-        if(paid)paid.revenue+=p.amount.times(100).toNumber();
-    }
-    for(const s of [...stock,...ink]){
-        const point=daily[index(day(s.date||s.createdAt))];
-        if(point)point.invested+=(s.total??s.unitPrice.times(s.quantity)).times(100).toNumber();
+    const label=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
+    const daily = Array.from({length:180},(_,i)=>({date:label.format(today-i*86400000),volume:0,completed:0,revenue:0,invested:0}));
+    // Prisma timestamps are UTC. Order and payment calendar dates are already shop dates.
+    const start=new Date(today-179*86400000);
+    const since=new Date(start.getTime()-19800000);
+    const buckets=await db.$queryRaw`
+        SELECT d, sum(volume)::int volume, sum(completed)::int completed,
+            sum(receipts) revenue, sum(cost) invested
+        FROM (
+            SELECT coalesce(nullif(print->>'dateOrdered',''), (("createdAt"+interval '330 minutes')::date)::text) d,
+                count(*) volume, count(*) FILTER (WHERE status='COMPLETED') completed, 0 receipts, 0 cost
+            FROM "Order" WHERE status <> 'CANCELLED' GROUP BY 1
+            UNION ALL SELECT "paidOn"::text,0,0,sum(amount),0 FROM "Payment"
+                WHERE "paidOn">=${start}::date GROUP BY 1
+            UNION ALL SELECT (("createdAt"+interval '330 minutes')::date)::text,0,0,0,sum("unitPriceExact"*quantity)
+                FROM "StockHistory" WHERE type='IN' AND "createdAt">=${since} GROUP BY 1
+            UNION ALL SELECT ((date+interval '330 minutes')::date)::text,0,0,0,sum("totalExact")
+                FROM "InkPurchase" WHERE date>=${since} GROUP BY 1
+        ) entries GROUP BY d`;
+    for(const row of buckets){
+        const point=daily[index(row.d)];
+        if(point)Object.assign(point,{volume:row.volume,completed:row.completed,
+            revenue:row.revenue.times(100).toNumber(),invested:row.invested.times(100).toNumber()});
     }
     return Object.fromEntries([7,30,60,90].map(n=>{
         const sum=(field,start=0)=>daily.slice(start,start+n).reduce((v,p)=>v+p[field],0);
