@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
+import { passwordValidationError } from '../auth/password-validation';
 import { authService } from '../../services/auth.service';
-import { getPin, verifyPin, setPin } from './settingsStore';
+import api from '../../services/api';
 import './Settings.css';
+import StaffAccounts from './StaffAccounts';
 
 /* Reusable 4-digit OTP slot group (same interaction pattern as the
    Wedding Cards PIN modal) */
@@ -85,12 +87,13 @@ export default function Settings() {
 
     const handlePwSubmit = async (e) => {
         e.preventDefault();
-        if (!pwForm.current.trim()) {
+        if (!pwForm.current || pwForm.current.length > 1024) {
             setPwError('Enter your current password.');
             return;
         }
-        if (pwForm.next.length < 6) {
-            setPwError('New password must be at least 6 characters.');
+        const passwordError = passwordValidationError(pwForm.next);
+        if (passwordError) {
+            setPwError(passwordError);
             return;
         }
         if (pwForm.next !== pwForm.confirm) {
@@ -104,8 +107,7 @@ export default function Settings() {
                 currentPassword: pwForm.current,
                 newPassword: pwForm.next,
             });
-            showToast('Password updated successfully.');
-            setPwForm({ current: '', next: '', confirm: '' });
+            navigate('/login', { replace: true });
         } catch (err) {
             setPwError(err?.message || 'Could not update password. Please try again.');
         } finally {
@@ -114,19 +116,17 @@ export default function Settings() {
     };
 
     /* ---------- Change Security PIN ---------- */
-    const [oldPin, setOldPin] = useState('');
+    const [pinPassword, setPinPassword] = useState('');
+    const [savingPin, setSavingPin] = useState(false);
     const [newPin, setNewPin] = useState('');
     const [confirmPin, setConfirmPin] = useState('');
     const [pinError, setPinError] = useState('');
 
-    const handlePinSubmit = (e) => {
+    const handlePinSubmit = async (e) => {
         e.preventDefault();
-        if (oldPin.length !== 4) {
-            setPinError('Enter your current 4-digit PIN.');
-            return;
-        }
-        if (!verifyPin(oldPin)) {
-            setPinError('Current PIN is incorrect.');
+        if (savingPin) return;
+        if (!pinPassword) {
+            setPinError('Enter your account password.');
             return;
         }
         if (newPin.length !== 4) {
@@ -137,17 +137,15 @@ export default function Settings() {
             setPinError('New PIN and confirmation do not match.');
             return;
         }
-        if (newPin === oldPin) {
-            setPinError('New PIN must be different from the current PIN.');
-            return;
-        }
-
-        setPin(newPin);
-        setOldPin('');
-        setNewPin('');
-        setConfirmPin('');
-        setPinError('');
-        showToast('Security PIN updated successfully.');
+        setSavingPin(true);
+        try {
+            await api.put('/auth/display-pin', { currentPassword: pinPassword, pin: newPin });
+            setNewPin('');
+            setConfirmPin('');
+            setPinError('');
+            showToast('Security PIN saved.');
+        } catch (error) { setPinError(error.message); }
+        finally { setPinPassword(''); setSavingPin(false); }
     };
 
     /* ---------- Logout ---------- */
@@ -158,6 +156,7 @@ export default function Settings() {
     const [cuForm, setCuForm] = useState({ name: '', email: '', password: '', role: 'USER' });
     const [cuError, setCuError] = useState('');
     const [cuSubmitting, setCuSubmitting] = useState(false);
+    const [staffRevision, setStaffRevision] = useState(0);
 
     const handleCuChange = (e) => {
         setCuForm({ ...cuForm, [e.target.name]: e.target.value });
@@ -167,22 +166,29 @@ export default function Settings() {
     const handleCuSubmit = async (e) => {
         e.preventDefault();
         if (!cuForm.name.trim()) { setCuError('Name is required.'); return; }
-        if (cuForm.password.length < 8) { setCuError('Password must be at least 8 characters.'); return; }
+        const passwordError = passwordValidationError(cuForm.password);
+        if (passwordError) { setCuError(passwordError); return; }
         setCuSubmitting(true);
         try {
             await authService.createUser(cuForm);
+            setStaffRevision(value => value + 1);
             showToast(`Account created for ${cuForm.email}`);
-            setCuForm({ name: '', email: '', password: '', role: 'STAFF' });
+            setCuForm({ name: '', email: '', password: '', role: 'USER' });
         } catch (err) {
-            setCuError(err?.message || err?.error || 'Could not create user.');
+            setCuError(err?.message || 'Could not create user.');
         } finally {
             setCuSubmitting(false);
         }
     };
 
-    const handleLogout = () => {
-        authService.logout();
-        navigate('/login');
+    const handleLogout = async () => {
+        try {
+            await authService.logout();
+        } catch {
+            // Login displays the pending server sign-out and retries before the next sign-in.
+        } finally {
+            navigate('/login', { replace: true });
+        }
     };
 
     return (
@@ -329,7 +335,7 @@ export default function Settings() {
                                     className="set-form-input"
                                     value={pwForm.next}
                                     onChange={handlePwChange}
-                                    placeholder="At least 6 characters"
+                                    placeholder="At least 8 characters"
                                 />
                             </div>
                             <div className="set-form-group">
@@ -353,7 +359,7 @@ export default function Settings() {
                     </section>
 
                     {/* ---- Change PIN Card ---- */}
-                    <section className="set-card">
+                    {currentUser?.role === 'ADMIN' && <section className="set-card">
                         <div className="set-card-icon-wrap">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -361,12 +367,12 @@ export default function Settings() {
                             </svg>
                         </div>
                         <h3>Security PIN</h3>
-                        <p className="set-card-desc">This 4-digit PIN protects switching between Admin Mode and Customer Display Mode.</p>
+                        <p className="set-card-desc">Set or change your PIN to lock and unlock the counter. Saving it signs out your locked counters.</p>
 
                         <form className="set-form" onSubmit={handlePinSubmit}>
                             <div className="set-form-group">
-                                <label>Current PIN</label>
-                                <OtpSlotGroup idPrefix="old-pin" value={oldPin} onChange={setOldPin} autoFocus />
+                                <label htmlFor="pin-password">Account password</label>
+                                <input id="pin-password" className="set-form-input" type="password" autoComplete="current-password" value={pinPassword} onChange={e => setPinPassword(e.target.value)} required />
                             </div>
                             <div className="set-form-group">
                                 <label>New PIN</label>
@@ -379,12 +385,11 @@ export default function Settings() {
 
                             {pinError && <span className="set-error-text">{pinError}</span>}
 
-                            <button type="submit" className="set-btn-primary">
-                                Update PIN
+                            <button type="submit" className="set-btn-primary" disabled={savingPin}>
+                                {savingPin ? 'Saving…' : 'Save PIN'}
                             </button>
                         </form>
-                    </section>
-
+                    </section>}
                     {/* ---- Create User Card (ADMIN only) ---- */}
                     {currentUser?.role === 'ADMIN' && (
                         <section className="set-card">
@@ -430,6 +435,7 @@ export default function Settings() {
                     )}
 
                     {/* ---- Logout Card ---- */}
+                    {currentUser?.role === 'ADMIN' && <StaffAccounts revision={staffRevision} currentUser={currentUser} onSignedOut={handleLogout} />}
                     <section className="set-card set-card-danger">
                         <div className="set-card-icon-wrap set-card-icon-danger">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

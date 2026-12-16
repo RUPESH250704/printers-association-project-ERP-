@@ -5,6 +5,10 @@
     "main": "src/server.js",
     "type": "module",
     "scripts": {
+        "test": "node --test test/config.test.js",
+        "test:auth:db": "node scripts/test-isolated.js",
+        "test:auth:browser": "node scripts/test-isolated.js --browser",
+        "auth:keys": "node scripts/local-keys.js",
         "start": "node src/server.js",
         "dev": "nodemon src/server.js",
         "db:migrate": "prisma migrate dev",

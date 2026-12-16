@@ -2,84 +2,32 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from './WeddingCeremonyScene';
 import useScrollReveal from './useScrollReveal';
-import ThreeDPhotoCarousel from '@/components/ui/3d-carousel';
-import CAROUSEL_CARDS from '@/assets/cards';
-import WarpText from './WarpText';
+import { CatalogBrand, CatalogHero, CategoryFilter, CardArtwork } from './CatalogParts';
+import PinDialog from './PinDialog';
+import { usePrivateCarousel } from '@/assets/cards';
 import { addStockRecord } from '../services/stockHistoryStore';
 import { addOrder } from '../orders/ordersStore';
-import { verifyPin } from '../settings/settingsStore';
+import { presentationCard, rasterizePreview } from './display-cards';
+import { session } from '../../services/api';
 import './WeddingCards.css';
 
-/* ---- Sample seed data ---- */
-const INITIAL_CARDS = [
-    {
-        id: 1,
-        title: 'Royal Elegance Invite',
-        category: 'Royal',
-        description: 'A luxurious gold-foil embossed invitation card with traditional motifs and a royal finish.',
-        price: 45,
-        stock: 120,
-        image: '',
-    },
-    {
-        id: 2,
-        title: 'Floral Dream Card',
-        category: 'Floral',
-        description: 'Pastel watercolor florals with modern calligraphy on premium textured paper.',
-        price: 32,
-        stock: 5,
-        image: '',
-    },
-    {
-        id: 3,
-        title: 'Classic Cream Scroll',
-        category: 'Scroll',
-        description: 'Scroll-style invitation with satin ribbon, printed on thick ivory cardstock.',
-        price: 68,
-        stock: 0,
-        image: '',
-    },
-];
-
 const PREDEFINED_CATEGORIES = ['Royal', 'Floral', 'Scroll', 'Traditional', 'Modern', 'Minimalist', 'Luxury'];
-const DEFAULT_PIN = '1234';
 
 const getTodayDate = () => {
     const today = new Date();
     return today.toISOString().split('T')[0];
 };
 
-function useScrollY() {
-    const [scrollY, setScrollY] = useState(0);
 
-    useEffect(() => {
-        let ticking = false;
-        const handleScroll = () => {
-            if (ticking) return;
-            window.requestAnimationFrame(() => {
-                setScrollY(window.scrollY);
-                ticking = false;
-            });
-            ticking = true;
-        };
-        window.addEventListener('scroll', handleScroll, { passive: true });
-        return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
-
-    return scrollY;
-}
-
-function WeddingCards() {
+function WeddingCards({ initialCards, stockHistorySeed }) {
     const navigate = useNavigate();
-    const [cards, setCards] = useState(INITIAL_CARDS);
-    const scrollY = useScrollY();
+    const carousel = usePrivateCarousel();
+    const [cards, setCards] = useState(initialCards);
 
     /* ---- Mode & PIN States ---- */
-    const [isCustomerView, setIsCustomerView] = useState(false);
     const [pinModalOpen, setPinModalOpen] = useState(false);
-    const [pinInput, setPinInput] = useState('');
-    const [pinError, setPinError] = useState('');
-    const pinSlotRefs = useRef([]);
+    const [includeGallery, setIncludeGallery] = useState(false);
+    const [switching, setSwitching] = useState(false);
 
     /* ---- Profile Dropdown State & Ref ---- */
     const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -183,41 +131,18 @@ function WeddingCards() {
         }
     };
 
-    const handlePinSubmit = (e) => {
-        e.preventDefault();
-        if (verifyPin(pinInput)) {
-            const nextMode = !isCustomerView;
-            setIsCustomerView(nextMode);
-            setPinModalOpen(false);
-            setPinInput('');
-            setPinError('');
-            showToast(nextMode ? 'Entered Customer Display Mode' : 'Exited Customer Display Mode (Admin Mode)');
-        } else {
-            setPinError('Incorrect PIN. Please try again.');
+    async function startDisplay(pin) {
+        setSwitching(true);
+        try {
+            const { generation } = session.getSnapshot();
+            const cards = await Promise.all(filteredCards.map(presentationCard));
+            const gallery = includeGallery ? await Promise.all(carousel.map(rasterizePreview)) : [];
+            await session.startDisplay(cards, pin, generation, gallery);
+            navigate('/wedding-cards/display', { replace: true });
+        } finally {
+            setSwitching(false);
         }
-    };
-
-    const handlePinSlotChange = (index, value) => {
-        const digits = value.replace(/\D/g, '');
-        if (!digits) {
-            setPinInput((current) => current.slice(0, index) + current.slice(index + 1));
-            setPinError('');
-            return;
-        }
-
-        const nextPin = index === 0 && digits.length > 1
-            ? digits.slice(0, 4)
-            : `${pinInput.slice(0, index)}${digits[0]}${pinInput.slice(index + 1)}`.slice(0, 4);
-        setPinInput(nextPin);
-        setPinError('');
-        pinSlotRefs.current[Math.min(index + digits.length, 3)]?.focus();
-    };
-
-    const handlePinSlotKeyDown = (index, event) => {
-        if (event.key === 'Backspace' && !pinInput[index] && index > 0) {
-            pinSlotRefs.current[index - 1]?.focus();
-        }
-    };
+    }
 
     const handleOpenAddModal = () => {
         setEditingCardId(null);
@@ -273,7 +198,7 @@ function WeddingCards() {
                         quantity: addedUnits,
                         unitPrice: parseFloat(form.price) || 0,
                         notes: 'Restocked from Wedding Cards inventory',
-                    });
+                    }, stockHistorySeed);
                 }
                 setCards((prev) =>
                     prev.map((c) =>
@@ -309,7 +234,7 @@ function WeddingCards() {
                     quantity: finalStock,
                     unitPrice: newCard.price,
                     notes: 'Initial card creation stock',
-                });
+                }, stockHistorySeed);
             }
             setCards((prev) => [newCard, ...prev]);
             showToast('New card added successfully!');
@@ -368,7 +293,6 @@ function WeddingCards() {
         addOrder({
             cardId: orderingCard?.id,
             cardTitle: orderingCard?.title,
-            cardImage: orderingCard?.image,
             quantity: orderQuantityNum,
             colorType: orderForm.colorType,
             agreedPrice: orderPriceNum,
@@ -415,74 +339,35 @@ function WeddingCards() {
         <div className="wc-page">
             <WeddingCeremonyScene className="wc-scene-canvas" />
             <div className="wc-scene-fade" aria-hidden="true" />
+            {!switching && <>
             {/* Notification Toast */}
             {toastMessage && <div className="wc-toast">{toastMessage}</div>}
 
             {/* ===== Navbar ===== */}
             <header className="wc-topbar">
                 <div className="wc-topbar-brand">
-                    <div className="wc-logo-wrapper" title="Sabari ERP">
-                        <svg className="wc-sabari-emblem" viewBox="0 0 50 52" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <defs>
-                                <linearGradient id="sabariGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stopColor="#faf2e6" />
-                                    <stop offset="40%" stopColor="#e5c39c" />
-                                    <stop offset="100%" stopColor="#ba8b56" />
-                                </linearGradient>
-                                <linearGradient id="sabariDarkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stopColor="#ad7d49" />
-                                    <stop offset="100%" stopColor="#57381b" />
-                                </linearGradient>
-                            </defs>
-                            <path d="M25 4 L45 16 V38 L25 50 L5 38 V16 Z" stroke="url(#sabariGoldGrad)" strokeWidth="3.5" strokeLinejoin="round" fill="none" />
-                            <path d="M34 15 C34 15 16 15 16 23 C16 31 34 29 34 37 C34 43 16 43 16 43" stroke="url(#sabariGoldGrad)" strokeWidth="4" strokeLinecap="round" fill="none" />
-                            <rect x="33" y="19" width="2" height="4" rx="0.5" fill="url(#sabariGoldGrad)" />
-                            <rect x="37" y="16" width="2" height="7" rx="0.5" fill="url(#sabariGoldGrad)" />
-                            <rect x="41" y="13" width="2" height="10" rx="0.5" fill="url(#sabariGoldGrad)" />
-                            <path d="M16 38 L25 43 L34 38 L25 33 Z" fill="url(#sabariGoldGrad)" opacity="0.9" />
-                            <path d="M16 38 L25 43 V48 L16 43 Z" fill="url(#sabariDarkGrad)" />
-                            <path d="M25 43 L34 38 V43 L25 48 Z" fill="url(#sabariGoldGrad)" />
-                        </svg>
-
-                        <div className="wc-brand-text-container">
-                            <div className="wc-brand-title">SABARI</div>
-                            <div className="wc-brand-tagline">INVENTORY • ORDERS • ANALYTICS</div>
-                        </div>
-                    </div>
-                    {isCustomerView && <span className="wc-badge-customer">Customer Catalog</span>}
+                    <CatalogBrand />
                 </div>
 
                 <div className="wc-topbar-actions">
-                    {!isCustomerView ? (
-                        <>
-                            <button className="wc-btn-display" onClick={() => setPinModalOpen(true)}>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                                    <circle cx="12" cy="12" r="3" />
-                                </svg>
-                                <span>Display Cards</span>
-                            </button>
+                    <button className="wc-btn-display" aria-label="Display Cards" onClick={() => { setIncludeGallery(false); setPinModalOpen(true); }}>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                        </svg>
+                        <span>Display Cards</span>
+                    </button>
 
-                            <button className="wc-btn-add" onClick={handleOpenAddModal}>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <line x1="12" y1="5" x2="12" y2="19" />
-                                    <line x1="5" y1="12" x2="19" y2="12" />
-                                </svg>
-                                <span>Add Wedding Card</span>
-                            </button>
-                        </>
-                    ) : (
-                        <button className="wc-btn-admin-mode" onClick={() => setPinModalOpen(true)}>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                            </svg>
-                            <span>Exit Customer View</span>
-                        </button>
-                    )}
+                    <button className="wc-btn-add" aria-label="Add Wedding Card" onClick={handleOpenAddModal}>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <line x1="12" y1="5" x2="12" y2="19" />
+                            <line x1="5" y1="12" x2="19" y2="12" />
+                        </svg>
+                        <span>Add Wedding Card</span>
+                    </button>
 
                     {/* Profile Dropdown */}
-                    {!isCustomerView && <div className="wc-profile-container" ref={profileRef}>
+                    <div className="wc-profile-container" ref={profileRef}>
                         <button
                             className="wc-btn-profile-circle"
                             onClick={() => setProfileDropdownOpen((prev) => !prev)}
@@ -540,69 +425,17 @@ function WeddingCards() {
                                 </button>
                             </div>
                         )}
-                    </div>}
+                    </div>
                 </div>
             </header>
 
             {/* ===== Body ===== */}
             <main className="wc-body">
                 {/* Hero Section with Title on Left & 3D Carousel on Right */}
-                <div className="wc-hero-section">
-                    <div
-                        className="wc-hero-text"
-                        style={{ transform: `translateY(${Math.min(scrollY * 0.12, 40)}px)`, opacity: 1 - Math.min(scrollY / 420, 0.6) }}
-                    >
-                        <span className="wc-eyebrow">{isCustomerView ? 'The Collection' : 'Inventory Console'}</span>
-                        <div className="wc-warp-heading-container">
-                            <WarpText
-                                text={isCustomerView ? "Wedding Cards\nCatalog" : "Wedding Cards\nInventory"}
-                                color="#f5e6d3"
-                                warpStrength={0.08}
-                                warpScale={1.7}
-                                speed={0.55}
-                                pointerInfluence={0.42}
-                                pointerStrength={0.38}
-                                refraction={0.018}
-                                ripple
-                                fontSize={84}
-                                fontWeight={800}
-                                style={{ height: '200px', width: '100%' }}
-                                fontFamily="'Outfit', sans-serif"
-                                letterSpacing={-0.035}
-                                lineHeight={0.96}
-                                align="left"
-                            />
-                        </div>
-                        <p className="wc-subheading">
-                            {isCustomerView
-                                ? 'Browse our exclusive wedding card collections and place your order.'
-                                : 'Manage your wedding card inventory — view, add, edit, or remove cards.'}
-                        </p>
-                    </div>
-
-                    <div className="wc-hero-carousel-container">
-                        <ThreeDPhotoCarousel
-                            images={CAROUSEL_CARDS}
-                            height={310}
-                        />
-                    </div>
-                </div>
+                <CatalogHero images={carousel} />
 
                 {/* ===== Category Filter Bar ===== */}
-                <div className="wc-filter-bar">
-                    <span className="wc-filter-label">Filter by Category:</span>
-                    <div className="wc-filter-pills">
-                        {availableCategories.map((cat) => (
-                            <button
-                                key={cat}
-                                className={`wc-filter-pill ${selectedCategoryFilter === cat ? 'active' : ''}`}
-                                onClick={() => setSelectedCategoryFilter(cat)}
-                            >
-                                {cat}
-                            </button>
-                        ))}
-                    </div>
-                </div>
+                <CategoryFilter categories={availableCategories} selected={selectedCategoryFilter} onChange={setSelectedCategoryFilter} />
 
                 {/* ===== Card Grid ===== */}
                 <div className="wc-grid" ref={gridRef}>
@@ -625,75 +458,49 @@ function WeddingCards() {
                                     data-reveal
                                     style={{ transitionDelay: `${(index % 6) * 70}ms` }}
                                 >
-                                    {/* Edit / Delete overlay buttons (Admin mode only) */}
-                                    {!isCustomerView && (
-                                        <div className="wc-card-actions">
-                                            <button
-                                                className="wc-card-action-btn wc-card-edit"
-                                                title="Edit card"
-                                                onClick={() => handleOpenEditModal(card)}
-                                            >
-                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                                                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                                                </svg>
-                                            </button>
-                                            <button
-                                                className="wc-card-action-btn wc-card-delete"
-                                                title="Remove card"
-                                                onClick={() => handleDelete(card.id)}
-                                            >
-                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                                    <line x1="18" y1="6" x2="6" y2="18" />
-                                                    <line x1="6" y1="6" x2="18" y2="18" />
-                                                </svg>
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    <div className="wc-card-img-wrap">
-                                        {card.image ? (
-                                            <img src={card.image} alt={card.title} />
-                                        ) : (
-                                            <svg className="wc-card-placeholder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1">
-                                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                                                <circle cx="8.5" cy="8.5" r="1.5" />
-                                                <polyline points="21 15 16 10 5 21" />
+                                    {/* Edit and delete controls */}
+                                    <div className="wc-card-actions">
+                                        <button className="wc-card-action-btn wc-card-edit" title="Order Now" aria-label="Order Now" onClick={() => handleOpenOrderModal(card)}>
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                                <circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" />
+                                                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
                                             </svg>
-                                        )}
-                                        {card.category && (
-                                            <span className="wc-card-category-badge">{card.category}</span>
-                                        )}
+                                        </button>
+                                        <button
+                                            className="wc-card-action-btn wc-card-edit"
+                                            title="Edit card"
+                                            onClick={() => handleOpenEditModal(card)}
+                                        >
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                                                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                                            </svg>
+                                        </button>
+                                        <button
+                                            className="wc-card-action-btn wc-card-delete"
+                                            title="Remove card"
+                                            onClick={() => handleDelete(card.id)}
+                                        >
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                                <line x1="18" y1="6" x2="6" y2="18" />
+                                                <line x1="6" y1="6" x2="18" y2="18" />
+                                            </svg>
+                                        </button>
                                     </div>
+
+                                    <CardArtwork image={card.image} title={card.title} category={card.category} />
 
                                     <div className="wc-card-body">
                                         <h3 className="wc-card-title">{card.title}</h3>
                                         <p className="wc-card-desc">{card.description || 'No description provided.'}</p>
 
-                                        {/* Price & Stock hidden in Customer mode */}
-                                        {!isCustomerView ? (
-                                            <div className="wc-card-meta">
-                                                <span className="wc-card-price">₹{card.price.toFixed(2)}</span>
-                                                <span className={`wc-card-stock ${stock.cls}`}>
-                                                    <span className="wc-card-stock-dot" />
-                                                    {stock.text}
-                                                </span>
-                                            </div>
-                                        ) : (
-                                            <div className="wc-card-customer-actions">
-                                                <button
-                                                    className="wc-btn-order"
-                                                    onClick={() => handleOpenOrderModal(card)}
-                                                >
-                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                                        <circle cx="9" cy="21" r="1" />
-                                                        <circle cx="20" cy="21" r="1" />
-                                                        <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-                                                    </svg>
-                                                    Order Now
-                                                </button>
-                                            </div>
-                                        )}
+                                        <div className="wc-card-meta">
+                                            <span className="wc-card-price">₹{card.price.toFixed(2)}</span>
+                                            <span className={`wc-card-stock ${stock.cls}`}>
+                                                <span className="wc-card-stock-dot" />
+                                                {stock.text}
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
                             );
@@ -702,55 +509,16 @@ function WeddingCards() {
                 </div>
             </main>
 
-            {/* ===== PIN Modal ===== */}
-            {pinModalOpen && (
-                <div className="wc-modal-overlay" onClick={() => { setPinModalOpen(false); setPinInput(''); setPinError(''); }}>
-                    <div className="wc-pin-modal-dark" onClick={(e) => e.stopPropagation()}>
-                        <div className="wc-modal-header">
-                            <h2>Enter Security PIN</h2>
-                            <button className="wc-modal-close wc-modal-close--dark" onClick={() => { setPinModalOpen(false); setPinInput(''); setPinError(''); }}>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <line x1="18" y1="6" x2="6" y2="18" />
-                                    <line x1="6" y1="6" x2="18" y2="18" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        <form className="wc-modal-body" onSubmit={handlePinSubmit}>
-                            <p className="wc-pin-hint">
-                                {isCustomerView
-                                    ? 'Enter PIN to exit Customer Display Mode and switch to Admin Mode'
-                                    : 'Enter PIN to access Customer Display Mode'}
-                            </p>
-                            <div className="wc-otp-field">
-                                <label className="wc-otp-label">Enter 4-digit PIN</label>
-                                <div className="wc-otp-group" role="group" aria-label="Enter 4-digit PIN">
-                                    {[0, 1, 2, 3].map((index) => (
-                                        <input
-                                            key={index}
-                                            id={`pin-slot-${index}`}
-                                            ref={(element) => { pinSlotRefs.current[index] = element; }}
-                                            className={`wc-otp-slot${pinInput[index] ? ' wc-otp-slot--filled' : ''}`}
-                                            type="password"
-                                            inputMode="numeric"
-                                            maxLength={index === 0 ? 4 : 1}
-                                            value={pinInput[index] || ''}
-                                            onChange={(e) => handlePinSlotChange(index, e.target.value)}
-                                            onKeyDown={(e) => handlePinSlotKeyDown(index, e)}
-                                            autoFocus={index === 0}
-                                            aria-label={`PIN digit ${index + 1}`}
-                                        />
-                                    ))}
-                                </div>
-                                {pinError && <span className="wc-pin-error">{pinError}</span>}
-                            </div>
-                            <button type="submit" className="wc-btn-submit">
-                                {isCustomerView ? 'Verify & Exit Customer View' : 'Verify & Display Cards'}
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            )}
+            </>}
+            {pinModalOpen && <PinDialog
+                hint={`Enter PIN to display ${filteredCards.length} selected designs for up to five minutes.`}
+                submitLabel="Verify & Display Cards" onSubmit={startDisplay}
+                disabled={!filteredCards.length} onClose={() => setPinModalOpen(false)}>
+                {carousel.length > 0 && selectedCategoryFilter === 'All' && <label className="wc-gallery-choice">
+                    <input type="checkbox" checked={includeGallery} onChange={event => setIncludeGallery(event.target.checked)} />
+                    Include the {carousel.length} carousel previews
+                </label>}
+            </PinDialog>}
 
             {/* ===== Add / Edit Wedding Card Modal ===== */}
             {modalOpen && (
@@ -802,7 +570,7 @@ function WeddingCards() {
                                     <input
                                         type="text"
                                         name="title"
-                                        placeholder="e.g. Royal Elegance Invite"
+                                        placeholder="Card title"
                                         value={form.title}
                                         onChange={handleChange}
                                         required

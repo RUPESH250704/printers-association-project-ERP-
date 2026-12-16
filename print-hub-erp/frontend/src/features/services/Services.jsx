@@ -5,182 +5,7 @@ import { getStockHistory, addStockRecord, getInkPurchases, logInkPurchase } from
 import { getOrders, getCompletedOrders } from '../orders/ordersStore';
 import './Services.css';
 
-/* ---- Offset Inks Catalog ---- */
-const OFFSET_INKS = [
-    {
-        id: 'ink-cyan',
-        name: 'Process Cyan (C)',
-        type: 'CMYK Process',
-        swatch: '#00a3e0',
-        textColor: '#ffffff',
-        finish: 'Quick-Set High Gloss',
-        spec: 'Pigment Blue 15:3 • Viscosity 45 Pa·s',
-        desc: 'Clean, high-strength primary cyan for 4-color process reproduction on coated and board stock.',
-        basePrice: 480,
-        unit: 'kg tin',
-        stockKg: 42,
-    },
-    {
-        id: 'ink-magenta',
-        name: 'Process Magenta (M)',
-        type: 'CMYK Process',
-        swatch: '#ec008c',
-        textColor: '#ffffff',
-        finish: 'Ultra High Transparency',
-        spec: 'Pigment Red 57:1 • High Rub Resistance',
-        desc: 'Vibrant process magenta engineered for precise color balance and skin tone clarity in invitation artwork.',
-        basePrice: 520,
-        unit: 'kg tin',
-        stockKg: 38,
-    },
-    {
-        id: 'ink-yellow',
-        name: 'Process Yellow (Y)',
-        type: 'CMYK Process',
-        swatch: '#ffea00',
-        textColor: '#1a110a',
-        finish: 'Rapid Drying Solvent Base',
-        spec: 'Pigment Yellow 12 • Fast Set Absorption',
-        desc: 'High purity process yellow offering exceptional brilliance and smooth lay-down on textured wedding sheets.',
-        basePrice: 490,
-        unit: 'kg tin',
-        stockKg: 50,
-    },
-    {
-        id: 'ink-black',
-        name: 'Dense Process Black (K)',
-        type: 'CMYK Process',
-        swatch: '#161618',
-        textColor: '#f5e6d3',
-        finish: 'Deep Jet Matte / Gloss',
-        spec: 'High Optical Density Carbon • Low Tack',
-        desc: 'Deepest optical density black formulated for razor-sharp typography, border rules, and heavy solid coverage.',
-        basePrice: 390,
-        unit: 'kg tin',
-        stockKg: 65,
-    },
-    {
-        id: 'ink-rich-gold',
-        name: 'Rich Gold Metallic',
-        type: 'Specialty Metallic',
-        swatch: '#d4af37',
-        textColor: '#1a110a',
-        finish: 'Leafing Bronze Mirror Sheen',
-        spec: 'Flake Bronze Grade A • Ready Mixed',
-        desc: 'Signature royal gold offset paste producing exceptional mirror reflections on luxury wedding envelope flaps and borders.',
-        basePrice: 880,
-        unit: 'kg tin',
-        stockKg: 24,
-    },
-    {
-        id: 'ink-silver',
-        name: 'Radiant Silver Metallic',
-        type: 'Specialty Metallic',
-        swatch: '#c4c7cc',
-        textColor: '#1a110a',
-        finish: 'Specular Aluminum Leafing',
-        spec: 'Fine Particle Aluminum • Oxidation Guard',
-        desc: 'Pristine silver metallic with shimmering highlights, ideal for modern minimalist monogram badges.',
-        basePrice: 820,
-        unit: 'kg tin',
-        stockKg: 18,
-    },
-    {
-        id: 'ink-reflex-blue',
-        name: 'Pantone Reflex Blue',
-        type: 'Spot Color',
-        swatch: '#0a1172',
-        textColor: '#ffffff',
-        finish: 'Intense Alkali Blue Pigment',
-        spec: 'Reflex Blue Dry Tack 12 • Pure Tone',
-        desc: 'Deep aristocratic blue shade widely specified for traditional aristocratic South Indian wedding invitations.',
-        basePrice: 740,
-        unit: 'kg tin',
-        stockKg: 16,
-    },
-    {
-        id: 'ink-warm-red',
-        name: 'Pantone Warm Red',
-        type: 'Spot Color',
-        swatch: '#f9423a',
-        textColor: '#ffffff',
-        finish: 'High Saturation Scarlet',
-        spec: 'Azo Scarlet Dye Complex • UV Stable',
-        desc: 'Auspicious celebratory scarlet red for muhurtham lettering, religious emblems, and wedding crest seals.',
-        basePrice: 650,
-        unit: 'kg tin',
-        stockKg: 28,
-    },
-    {
-        id: 'ink-opaque-white',
-        name: 'Opaque White UV Curable',
-        type: 'UV Specialty',
-        swatch: '#f2f3f5',
-        textColor: '#1a110a',
-        finish: '100% Solid Solid Cover',
-        spec: 'Titanium Dioxide Rutile • Instant UV Cure',
-        desc: 'High-opacity white designed for printing crisp contrast motifs directly onto dark handmade and kraft cardstocks.',
-        basePrice: 690,
-        unit: 'kg tin',
-        stockKg: 20,
-    },
-];
-
-/* ---- Paper & Board Catalog (Service 3) ---- */
-const PAPER_STOCKS = [
-    {
-        id: 'pap-1',
-        name: 'Natural Ivory Cardstock',
-        gsm: '300 GSM',
-        surface: 'Fine Textured Felt',
-        packSize: '500 Sheets / Ream',
-        pricePerReam: 1450,
-        currentReams: 28,
-        desc: 'Premium warm ivory cardstock with tactile tooth, ideal for formal invitation cards and scroll inserts.',
-    },
-    {
-        id: 'pap-2',
-        name: 'Stardream Metallic Quartz',
-        gsm: '285 GSM',
-        surface: 'Dual-sided Pearl Shimmer',
-        packSize: '250 Sheets / Ream',
-        pricePerReam: 2600,
-        currentReams: 14,
-        desc: 'Luminescent dual-sided shimmer board compatible with conventional offset ink and hot foil stamping.',
-    },
-    {
-        id: 'pap-3',
-        name: 'Cotton Rag Deckle Edge Paper',
-        gsm: '260 GSM',
-        surface: 'Handmade Feathered Deckle',
-        packSize: '100 Sheets / Pack',
-        pricePerReam: 1850,
-        currentReams: 35,
-        desc: 'Archival 100% recycled cotton pulp paper with feathered deckle edges for vintage destination weddings.',
-    },
-    {
-        id: 'pap-4',
-        name: 'Rigid Millboard (Box Frame)',
-        gsm: '2.0 mm Caliper',
-        surface: 'High-Density Kappa Board',
-        packSize: '50 Sheets / Bundle',
-        pricePerReam: 1550,
-        currentReams: 40,
-        desc: 'Stiff structural board engineered for hardbound invitation boxes, magnetic flaps, and drawer enclosures.',
-    },
-    {
-        id: 'pap-5',
-        name: 'Classic Recycled Kraft Board',
-        gsm: '240 GSM',
-        surface: 'Earthy Matte Fiber',
-        packSize: '500 Sheets / Ream',
-        pricePerReam: 980,
-        currentReams: 22,
-        desc: 'Eco-conscious unbleached brown kraft paper providing rustic authenticity with crisp ink holdout.',
-    },
-];
-
-export default function Services() {
+export default function Services({ inks, papers, stockHistorySeed }) {
     const navigate = useNavigate();
 
     // Active View Tab: 'overview' | 'stock-dashboard' | 'ink-stock' | 'paper-stock'
@@ -227,7 +52,7 @@ export default function Services() {
     });
 
     const refreshStockHistory = () => {
-        setStockHistory(getStockHistory());
+        setStockHistory(getStockHistory(stockHistorySeed));
     };
 
     const bestSellers = useMemo(() => {
@@ -309,7 +134,7 @@ export default function Services() {
             quantity: qty,
             unitPrice: price,
             notes: addStockForm.notes.trim() || 'Direct replenishment from Stock Dashboard',
-        });
+        }, stockHistorySeed);
 
         setAddStockModalOpen(false);
         setAddStockForm({ cardTitle: '', category: 'Royal', quantity: '', unitPrice: '', notes: '' });
@@ -320,10 +145,10 @@ export default function Services() {
        SERVICE 2: INK STOCK & CART STATE
        ========================================================= */
     const [inkQuantities, setInkQuantities] = useState(
-        OFFSET_INKS.reduce((acc, ink) => ({ ...acc, [ink.id]: 1 }), {})
+        inks.reduce((acc, ink) => ({ ...acc, [ink.id]: 1 }), {})
     );
     const [inkPrices, setInkPrices] = useState(
-        OFFSET_INKS.reduce((acc, ink) => ({ ...acc, [ink.id]: ink.basePrice }), {})
+        inks.reduce((acc, ink) => ({ ...acc, [ink.id]: ink.basePrice }), {})
     );
     const [addedFeedback, setAddedFeedback] = useState({});
     const [cart, setCart] = useState([]);
@@ -709,7 +534,7 @@ export default function Services() {
                                     <div className="svc-card-meta-list">
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">Available Inks:</span>
-                                            <span className="svc-meta-value">{OFFSET_INKS.length} Shades in stock</span>
+                                            <span className="svc-meta-value">{inks.length} Shades in stock</span>
                                         </div>
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">Process Formulations:</span>
@@ -751,12 +576,12 @@ export default function Services() {
                                     <div className="svc-card-meta-list">
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">Board & Sheet Varieties:</span>
-                                            <span className="svc-meta-value">{PAPER_STOCKS.length} Substrates</span>
+                                            <span className="svc-meta-value">{papers.length} Substrates</span>
                                         </div>
                                         <div className="svc-meta-row">
                                             <span className="svc-meta-label">Total Ready Reams:</span>
                                             <span className="svc-meta-value">
-                                                {PAPER_STOCKS.reduce((acc, p) => acc + p.currentReams, 0)} Reams
+                                                {papers.reduce((acc, p) => acc + p.currentReams, 0)} Reams
                                             </span>
                                         </div>
                                         <div className="svc-meta-row">
@@ -1107,7 +932,7 @@ export default function Services() {
                         {inkView === 'inks' ? (
 
                         <div className="svc-ink-grid">
-                            {OFFSET_INKS.map((ink) => {
+                            {inks.map((ink) => {
                                 const currentQty = inkQuantities[ink.id] || 1;
                                 const currentPrice = inkPrices[ink.id] || ink.basePrice;
                                 const totalCost = currentQty * currentPrice;
@@ -1279,7 +1104,7 @@ export default function Services() {
                         </div>
 
                         <div className="svc-paper-grid">
-                            {PAPER_STOCKS.map((paper) => (
+                            {papers.map((paper) => (
                                 <div className="svc-paper-card" key={paper.id}>
                                     <div>
                                         <div className="svc-paper-header">

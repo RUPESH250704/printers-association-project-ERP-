@@ -1,2 +1,21 @@
 import { resourceService } from '../services/resource.service.js';
-export const resourceController=(kind)=>({list:async(req,res,next)=>{try{res.json(await resourceService.list(kind,req.query))}catch(e){next(e)}},get:async(req,res,next)=>{try{res.json(await resourceService.get(kind,Number(req.params.id)))}catch(e){next(e)}},create:async(req,res,next)=>{try{res.status(201).json(await resourceService.create(kind,req.body))}catch(e){next(e)}},update:async(req,res,next)=>{try{res.json(await resourceService.update(kind,Number(req.params.id),req.body))}catch(e){next(e)}},remove:async(req,res,next)=>{try{await resourceService.remove(kind,Number(req.params.id));res.status(204).end()}catch(e){next(e)}}});
+import { catalogImagePath } from '../services/upload.service.js';
+
+function record(row) {
+    return 'imageUrl' in row ? { ...row, imageUrl: catalogImagePath(row.imageUrl) } : row;
+}
+const handle = fn => (req, res, next) => fn(req, res).catch(next);
+
+export const resourceController = kind => ({
+    list: handle(async (req, res) => {
+        const page = await resourceService.list(kind, req.query);
+        res.json({ ...page, data: page.data.map(record) });
+    }),
+    get: handle(async (req, res) => res.json(record(await resourceService.get(kind, Number(req.params.id))))),
+    create: handle(async (req, res) => res.status(201).json(record(await resourceService.create(kind, req.body)))),
+    update: handle(async (req, res) => res.json(record(await resourceService.update(kind, Number(req.params.id), req.body)))),
+    remove: handle(async (req, res) => {
+        await resourceService.remove(kind, Number(req.params.id));
+        res.sendStatus(204);
+    }),
+});

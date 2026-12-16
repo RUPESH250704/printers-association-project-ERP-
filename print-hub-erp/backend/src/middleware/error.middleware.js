@@ -1,2 +1,16 @@
 import { Prisma } from '@prisma/client';
-export const errorMiddleware = (err, req, res, next) => { let status = err.statusCode || err.status || 500; let message = err.message || 'Internal Server Error'; let code = err.code || 'INTERNAL_ERROR'; if (err instanceof Prisma.PrismaClientKnownRequestError) { if (err.code === 'P2002') { status = 409; message = 'A record with this value already exists'; code = 'CONFLICT'; } if (err.code === 'P2025') { status = 404; message = 'Resource not found'; code = 'NOT_FOUND'; } } if (status >= 500 && process.env.NODE_ENV === 'production') message = 'Internal Server Error'; res.status(status).json({ error: { code, message, ...(err.details ? { details: err.details } : {}) } }); };
+import { AppError } from '../utils/errors.js';
+
+export function errorMiddleware(err, req, res, next) {
+    if (res.headersSent) return next(err);
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+        if (err.code === 'P2002') return res.status(409).json({ error: { code: 'CONFLICT', message: 'A record with this value already exists.' } });
+        if (err.code === 'P2025') return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
+    }
+    if (err instanceof AppError && err.statusCode < 500) {
+        return res.status(err.statusCode).json({ error: { code: err.code, message: err.message, ...(err.details && { details: err.details }) } });
+    }
+    const status = Number(err.statusCode || err.status);
+    if (status >= 400 && status < 500) return res.status(status).json({ error: { code: 'BAD_REQUEST', message: 'Invalid request.' } });
+    res.status(status >= 500 && status <= 599 ? status : 500).json({ error: { code: 'INTERNAL_ERROR', message: 'Service unavailable.' } });
+}

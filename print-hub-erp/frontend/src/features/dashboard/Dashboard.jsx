@@ -3,103 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import WeddingCeremonyScene from '../wedding-cards/WeddingCeremonyScene';
 import './Dashboard.css';
 
-/* ---- Mock Historical Datasets by Timeframe ---- */
-const TIMEFRAME_DATA = {
-    '7d': {
-        label: 'Last 7 days',
-        points: [
-            { date: 'Feb 19', invested: 14200, revenue: 26800, volume: 38 },
-            { date: 'Feb 20', invested: 18500, revenue: 34200, volume: 52 },
-            { date: 'Feb 21', invested: 12100, revenue: 29400, volume: 44 },
-            { date: 'Feb 22', invested: 22400, revenue: 41800, volume: 68 },
-            { date: 'Feb 23', invested: 19800, revenue: 38900, volume: 58 },
-            { date: 'Feb 24', invested: 28600, revenue: 56300, volume: 84 },
-            { date: 'Feb 25', invested: 24100, revenue: 51200, volume: 76 },
-        ],
-        stats: {
-            revenue: '₹2,78,600',
-            revenueTrend: '+21.8%',
-            revenuePositive: true,
-            orders: '420',
-            ordersTrend: '+16.4%',
-            ordersPositive: true,
-            completed: 358,
-            remaining: 62,
-            rate: '85.2%',
-        },
-    },
-    '30d': {
-        label: 'Last 30 days',
-        points: [
-            { date: 'Jan 28', invested: 22000, revenue: 41000, volume: 54 },
-            { date: 'Feb 01', invested: 28000, revenue: 53500, volume: 72 },
-            { date: 'Feb 05', invested: 24500, revenue: 48000, volume: 65 },
-            { date: 'Feb 09', invested: 36000, revenue: 71200, volume: 98 },
-            { date: 'Feb 13', invested: 31000, revenue: 64800, volume: 86 },
-            { date: 'Feb 17', invested: 44000, revenue: 89600, volume: 120 },
-            { date: 'Feb 21', invested: 39500, revenue: 82000, volume: 110 },
-            { date: 'Feb 25', invested: 52000, revenue: 104500, volume: 142 },
-        ],
-        stats: {
-            revenue: '₹5,54,600',
-            revenueTrend: '+18.4%',
-            revenuePositive: true,
-            orders: '1,420',
-            ordersTrend: '+12.5%',
-            ordersPositive: true,
-            completed: 1190,
-            remaining: 230,
-            rate: '83.8%',
-        },
-    },
-    '60d': {
-        label: 'Last 60 days',
-        points: [
-            { date: 'Dec 28', invested: 45000, revenue: 82000, volume: 112 },
-            { date: 'Jan 07', invested: 58000, revenue: 112000, volume: 148 },
-            { date: 'Jan 17', invested: 51000, revenue: 98000, volume: 130 },
-            { date: 'Jan 27', invested: 69000, revenue: 138000, volume: 182 },
-            { date: 'Feb 06', invested: 62000, revenue: 124000, volume: 165 },
-            { date: 'Feb 16', invested: 81000, revenue: 168000, volume: 215 },
-            { date: 'Feb 25', invested: 92000, revenue: 189500, volume: 248 },
-        ],
-        stats: {
-            revenue: '₹9,11,500',
-            revenueTrend: '+14.2%',
-            revenuePositive: true,
-            orders: '2,890',
-            ordersTrend: '+9.8%',
-            ordersPositive: true,
-            completed: 2420,
-            remaining: 470,
-            rate: '83.7%',
-        },
-    },
-    '90d': {
-        label: 'Last 90 days',
-        points: [
-            { date: 'Nov 28', invested: 72000, revenue: 134000, volume: 180 },
-            { date: 'Dec 13', invested: 89000, revenue: 172000, volume: 226 },
-            { date: 'Dec 28', invested: 81000, revenue: 158000, volume: 208 },
-            { date: 'Jan 13', invested: 104000, revenue: 212000, volume: 284 },
-            { date: 'Jan 28', invested: 98000, revenue: 198000, volume: 260 },
-            { date: 'Feb 12', invested: 128000, revenue: 264000, volume: 340 },
-            { date: 'Feb 25', invested: 145000, revenue: 302000, volume: 390 },
-        ],
-        stats: {
-            revenue: '₹14,40,000',
-            revenueTrend: '+24.6%',
-            revenuePositive: true,
-            orders: '4,650',
-            ordersTrend: '+18.1%',
-            ordersPositive: true,
-            completed: 3980,
-            remaining: 670,
-            rate: '85.6%',
-        },
-    },
-};
-
 const TIMEFRAME_OPTIONS = [
     { key: '7d', label: 'Last 7 days' },
     { key: '30d', label: 'Last 30 days' },
@@ -107,7 +10,7 @@ const TIMEFRAME_OPTIONS = [
     { key: '90d', label: 'Last 90 days' },
 ];
 
-function Dashboard() {
+function Dashboard({ timeframes }) {
     const navigate = useNavigate();
     const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
     const [timeframeDropdownOpen, setTimeframeDropdownOpen] = useState(false);
@@ -141,8 +44,8 @@ function Dashboard() {
     };
 
     const currentDataset = useMemo(() => {
-        return TIMEFRAME_DATA[selectedTimeframe] || TIMEFRAME_DATA['30d'];
-    }, [selectedTimeframe]);
+        return timeframes[selectedTimeframe] || timeframes['30d'];
+    }, [selectedTimeframe, timeframes]);
 
     const chartPoints = currentDataset.points;
     const currentStats = currentDataset.stats;

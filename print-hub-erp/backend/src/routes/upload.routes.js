@@ -1,2 +1,14 @@
-import { Router } from 'express'; import multer from 'multer'; import { uploadController } from '../controllers/upload.controller.js'; import { authMiddleware, requireRole } from '../middleware/auth.middleware.js'; import { ValidationError } from '../utils/errors.js';
-const router=Router(),upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype))});router.use(authMiddleware);router.post('/image',requireRole('ADMIN','USER'),upload.single('image'),uploadController.uploadFile);router.delete('/image/:key(*)',requireRole('ADMIN','USER'),uploadController.deleteImage);router.use((e,req,res,next)=>e instanceof multer.MulterError?next(new ValidationError(e.message)):next(e));export default router;
+import { Router } from 'express';
+import multer from 'multer';
+import { uploadController } from '../controllers/upload.controller.js';
+import { requireRole } from '../middleware/auth.middleware.js';
+import { ValidationError } from '../utils/errors.js';
+
+const router = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } });
+router.post('/:kind(image|document)', requireRole('ADMIN', 'USER'),
+    (req, res, next) => upload.single(req.params.kind)(req, res, next), uploadController.uploadFile);
+router.get('/:kind(image|document)/:key(*)', uploadController.read);
+router.delete('/:kind(image|document)/:key(*)', requireRole('ADMIN', 'USER'), uploadController.remove);
+router.use((err, req, res, next) => next(err instanceof multer.MulterError ? new ValidationError('Invalid file upload.') : err));
+export default router;

@@ -1,11 +1,24 @@
-import img1 from './carousal image 1.jpeg';
-import img2 from './carousal image 2.jpeg';
-import img3 from './carousal image 3.jpeg';
-import img4 from './carousal image 4.jpeg';
-import img5 from './carousal image 5.jpeg';
-import img6 from './carousal image 6.jpeg';
-import img7 from './carousal image 7.jpeg';
+import { useEffect, useState } from 'react';
+import api from '../../services/api';
 
-export const CAROUSEL_CARDS = [img1, img2, img3, img4, img5, img6, img7];
-export default CAROUSEL_CARDS;
-
+export function usePrivateCarousel() {
+    const [images, setImages] = useState([]);
+    useEffect(() => {
+        const controller = new AbortController();
+        const urls = [];
+        const requests = Array.from({ length: 7 }, (_, index) =>
+            api.get('/catalog/previews/' + (index + 1), { responseType: 'blob', signal: controller.signal }));
+        Promise.allSettled(requests).then(results => {
+            if (controller.signal.aborted) return;
+            for (const result of results) {
+                if (result.status === 'fulfilled') urls.push(URL.createObjectURL(result.value));
+            }
+            setImages(urls);
+        });
+        return () => {
+            controller.abort();
+            urls.forEach(url => URL.revokeObjectURL(url));
+        };
+    }, []);
+    return images;
+}

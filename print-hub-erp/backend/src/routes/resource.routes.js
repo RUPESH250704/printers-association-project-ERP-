@@ -1,3 +1,29 @@
-import { Router } from 'express'; import { resourceController } from '../controllers/resource.controller.js'; import { authMiddleware, requireRole } from '../middleware/auth.middleware.js'; import { validate } from '../middleware/validation.middleware.js'; import { z } from 'zod';
-const schemas={services:z.object({name:z.string().min(1),category:z.string().optional(),description:z.string().optional(),basePrice:z.number().nonnegative().optional(),imageUrl:z.string().url().optional(),isActive:z.boolean().optional()}),stockHistory:z.object({itemName:z.string().min(1),quantity:z.number().int(),type:z.enum(['IN','OUT']),notes:z.string().optional()}),weddingCards:z.object({title:z.string().min(1),description:z.string().optional(),imageUrl:z.string().url().optional(),priceFrom:z.number().nonnegative().optional(),category:z.string().optional(),isActive:z.boolean().optional()})};
-export const resourceRoutes=(kind,{readPublic=false,writeRoles=['ADMIN','USER'],allowUpdate=true,allowDelete=true}={})=>{const r=Router(),c=resourceController(kind),schema=schemas[kind];if(!readPublic)r.use(authMiddleware);r.get('/',c.list);r.get('/:id',c.get);r.post('/',authMiddleware,requireRole(...writeRoles),validate(schema),c.create);if(allowUpdate)r.put('/:id',authMiddleware,requireRole(...writeRoles),validate(schema.partial()),c.update);if(allowDelete)r.delete('/:id',authMiddleware,requireRole('ADMIN'),c.remove);return r;};
+import { Router } from 'express';
+import { z } from 'zod';
+import { resourceController } from '../controllers/resource.controller.js';
+import { requireRole } from '../middleware/auth.middleware.js';
+import { validate } from '../middleware/validation.middleware.js';
+import { catalogImagePath } from '../services/upload.service.js';
+
+const imageUrl = z.string().transform((value, ctx) => {
+    const path = catalogImagePath(value);
+    if (!path) ctx.addIssue({ code: 'custom', message: 'Use a private image upload.' });
+    return path;
+}).nullable().optional();
+const catalogFields = {
+    category: z.string().optional(), description: z.string().optional(), imageUrl, isActive: z.boolean().optional(),
+};
+const schemas = {
+    services: z.object({ ...catalogFields, name: z.string().min(1), basePrice: z.number().nonnegative().optional() }),
+    weddingCards: z.object({ ...catalogFields, title: z.string().min(1), priceFrom: z.number().nonnegative().optional() }),
+    stockHistory: z.object({ itemName: z.string().min(1), quantity: z.number().int(), type: z.enum(['IN','OUT']), notes: z.string().optional() }),
+};
+export function resourceRoutes(kind, { writeRoles = ['ADMIN', 'USER'], allowUpdate = true, allowDelete = true } = {}) {
+    const router = Router(), controller = resourceController(kind), schema = schemas[kind];
+    router.get('/', controller.list);
+    router.get('/:id', controller.get);
+    router.post('/', requireRole(...writeRoles), validate(schema), controller.create);
+    if (allowUpdate) router.put('/:id', requireRole(...writeRoles), validate(schema.partial()), controller.update);
+    if (allowDelete) router.delete('/:id', requireRole('ADMIN'), controller.remove);
+    return router;
+}

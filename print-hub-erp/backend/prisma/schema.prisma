@@ -23,12 +23,32 @@ model User {
   id Int @id @default(autoincrement())
   email String @unique
   password String
+  displayPinHash String?
+  pinFailures Int @default(0)
+  pinBlockedUntil DateTime?
   name String?
   role Role @default(USER)
+  isActive Boolean @default(true)
+  deactivatedAt DateTime?
+  passwordChangedAt DateTime?
   settings Settings?
+  sessions AuthSession[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+model AuthSession {
+  id String @id @db.Uuid
+  userId Int
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshHash String @db.Char(64)
+  version Int @default(0)
+  locked Boolean @default(false)
+  displayHash String? @unique @db.Char(64)
+  expiresAt DateTime
+
+  @@index([userId, expiresAt])
+}
+
 model Settings {
   id Int @id @default(autoincrement())
   userId Int @unique

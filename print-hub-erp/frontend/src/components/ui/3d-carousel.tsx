@@ -58,9 +58,7 @@ export function useMediaQuery(
   return matches
 }
 
-import CAROUSEL_CARDS from '@/assets/cards';
 
-const DEFAULT_WEDDING_IMAGES = CAROUSEL_CARDS;
 
 const duration = 0.15
 const transition = { duration, ease: [0.32, 0.72, 0, 1], filter: "blur(4px)" }
@@ -239,7 +237,7 @@ interface ThreeDPhotoCarouselProps {
 }
 
 function ThreeDPhotoCarousel({
-  images = DEFAULT_WEDDING_IMAGES,
+  images = [],
   height = 310,
   initialAutoRotate = true,
   initialSpeed = 1.0,

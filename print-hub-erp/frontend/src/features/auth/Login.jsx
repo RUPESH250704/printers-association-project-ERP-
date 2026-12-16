@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { session } from '../../services/api';
 import { authService } from '../../services/auth.service';
 import './Login.css';
 
 function Login() {
     const navigate = useNavigate();
+    const { state } = useLocation();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPass, setShowPass] = useState(false);
     const [emailError, setEmailError] = useState(false);
     const [passwordError, setPasswordError] = useState(false);
-    const [loginError, setLoginError] = useState('');
+    const [loginError, setLoginError] = useState(() => session.logoutPending() ? 'Local access is locked. Reconnect to finish signing out before your next sign-in.' : '');
     const [submitting, setSubmitting] = useState(false);
 
     const validateEmail = (emailVal) => /\S+@\S+\.\S+/.test(emailVal.trim());
@@ -20,14 +22,16 @@ function Login() {
         let valid = true;
 
         if (!validateEmail(email)) { setEmailError(true); valid = false; } else { setEmailError(false); }
-        if (password.trim() === '') { setPasswordError(true); valid = false; } else { setPasswordError(false); }
+        if (!password || password.length > 1024) { setPasswordError(true); valid = false; } else { setPasswordError(false); }
         if (!valid) return;
 
         setSubmitting(true);
         setLoginError('');
         try {
             await authService.login({ email: email.trim(), password });
-            navigate('/wedding-cards');
+            const routes = ['/dashboard', '/orders', '/services', '/settings', '/wedding-cards'];
+            const target = routes.includes(state?.from) ? state.from : '/wedding-cards';
+            navigate(target, { replace: true });
         } catch (err) {
             setLoginError(err?.message || 'Invalid email or password.');
         } finally {

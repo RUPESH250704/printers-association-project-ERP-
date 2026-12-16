@@ -44,7 +44,6 @@ export function addOrder(orderData) {
         id: 'ord-' + Date.now(),
         cardId: orderData.cardId || null,
         cardTitle: (orderData.cardTitle || 'Custom Order').trim(),
-        cardImage: orderData.cardImage || '',
         quantity: qty,
         colorType: orderData.colorType === 'multi' ? 'multi' : 'single',
         agreedPrice,

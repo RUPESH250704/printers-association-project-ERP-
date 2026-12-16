@@ -1,3 +1,24 @@
-import jwt from 'jsonwebtoken'; import { env } from '../config/env.js'; import prisma from '../lib/prisma.js'; import { UnauthorizedError, AppError } from '../utils/errors.js';
-export const authMiddleware = async (req, res, next) => { try { const token = req.headers.authorization?.startsWith('Bearer ') && req.headers.authorization.slice(7); if (!token) throw new UnauthorizedError('Authorization token required'); const decoded = jwt.verify(token, env.JWT_SECRET); const user = await prisma.user.findUnique({ where: { id: decoded.id }, select: { id: true, email: true, name: true, role: true } }); if (!user) throw new UnauthorizedError('User not found'); req.user = user; next(); } catch (error) { next(error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError' ? new UnauthorizedError('Invalid or expired token') : error); } };
-export const requireRole = (...roles) => (req, res, next) => roles.includes(req.user?.role) ? next() : next(new AppError('Insufficient permissions', 403, 'FORBIDDEN'));
+import { authService } from '../services/auth.service.js';
+import { AppError, UnauthorizedError } from '../utils/errors.js';
+
+const checked = Symbol('validatedStaffSession');
+
+export function bearer(req) {
+    const header = req.get('authorization');
+    return header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+}
+
+export async function authMiddleware(req, res, next) {
+    res.set('Cache-Control', 'private, no-store');
+    if (req[checked]) return next(); // Already checked by the application-level business API gate.
+    try {
+        const token = bearer(req);
+        if (!token) throw new UnauthorizedError();
+        req.user = await authService.authenticate(token);
+        req[checked] = true;
+        next();
+    } catch (error) { next(error); }
+}
+
+export const requireRole = (...roles) => (req, res, next) => roles.includes(req.user?.role)
+    ? next() : next(new AppError('Insufficient permissions', 403, 'FORBIDDEN'));
