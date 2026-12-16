@@ -62,7 +62,7 @@ function Login() {
                             <input
                                 className={`input ${email.trim() !== '' ? 'has-val' : ''}`}
                                 type="text"
-                                name="email"
+                                aria-label="Email" name="email"
                                 value={email}
                                 onChange={(e) => {
                                     setEmail(e.target.value);
@@ -79,6 +79,13 @@ function Login() {
                         >
                             <span
                                 className="btn-show-pass"
+                                role="button" tabIndex={0} aria-label={showPass?'Hide password':'Show password'}
+                                onKeyDown={event=>{
+                                    if(event.key==='Enter'||event.key===' '){
+                                        event.preventDefault();
+                                        setShowPass(value=>!value);
+                                    }
+                                }}
                                 onClick={() => setShowPass(!showPass)}
                             >
                                 {showPass ? (
@@ -96,7 +103,7 @@ function Login() {
                             <input
                                 className={`input ${password.trim() !== '' ? 'has-val' : ''}`}
                                 type={showPass ? 'text' : 'password'}
-                                name="pass"
+                                aria-label="Password" name="pass"
                                 value={password}
                                 onChange={(e) => {
                                     setPassword(e.target.value);

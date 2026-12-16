@@ -58,13 +58,25 @@ for (const [device, width, height] of [['desktop', 1440, 900], ['mobile', 390, 8
         const page = await context.newPage();
         page.setDefaultTimeout(20000);
         const measurements = {};
+        const baselineFile=join(evidence,'original',device,'measurements.json');
+        const comparison=process.env.ERP_ACCEPTANCE_DIR && !capture
+            ? JSON.parse(await readFile(baselineFile,'utf8').catch(()=> '{}')):null;
         const output = join(evidence, capture || 'restored', device);
         if (capture) await mkdir(output, { recursive: true });
         async function snap(name, selector, scrollTo = 'top') {
             const element = page.locator(selector).first();
             await element.waitFor();
+            if(comparison){
+                const baseline=comparison[name];
+                const current=await element.evaluate(el=>{
+                    const style=getComputedStyle(el),box=el.getBoundingClientRect();
+                    return {width:Math.round(box.width),font:style.fontFamily,size:style.fontSize,color:style.color,
+                        background:style.backgroundColor,overflow:document.documentElement.scrollWidth-innerWidth};
+                });
+                if(baseline)console.log('CHECK appearance',device,name,Object.keys(current).filter(k=>k==='overflow'?current.overflow>0:current[k]!==baseline[k]).join(',')||'match');
+            }
             if (!capture) {
-                if(process.env.ERP_ACCEPTANCE_DIR && ['orders','enter-pin','customer-display','services','dashboard','settings'].includes(name)){
+                if(process.env.ERP_ACCEPTANCE_DIR && ['orders','enter-pin','customer-display','services','dashboard','settings','wedding-cards'].includes(name)){
                     await page.waitForTimeout(650);
                     await page.screenshot({path:join(process.env.ERP_ACCEPTANCE_DIR,device+'-'+name+'.png')});
                 }

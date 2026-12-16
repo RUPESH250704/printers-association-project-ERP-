@@ -501,7 +501,7 @@ function Dashboard({ timeframes }) {
                                 <div
                                     className="ph-chart-tooltip"
                                     style={{
-                                        left: `${Math.min(84, Math.max(16, (activePoint.x / svgWidth) * 100))}%`,
+                                        left: `clamp(min(110px, 50%), ${Math.min(84, Math.max(16, (activePoint.x / svgWidth) * 100))}%, max(50%, 100% - 110px))`,
                                     }}
                                 >
                                     <div className="ph-tooltip-header">

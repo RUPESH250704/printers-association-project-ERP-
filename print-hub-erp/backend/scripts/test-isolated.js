@@ -60,6 +60,15 @@ try {
         focus.push('--test-name-pattern=bounded shop');
     }
     if(browser && process.argv.includes('--tablet'))focus.push('--test-name-pattern=tablet staff');
+    if(browser && process.argv.includes('--shop'))focus.push('--test-name-pattern=shop acceptance');
+    if(browser && process.argv.includes('--production-smoke')){
+        if(focus.length||process.argv.includes('--live-storage'))throw new Error('Run production smoke separately.');
+        env.ERP_PRODUCTION_SMOKE=name;
+        env.JWT_EXPIRES_IN='5m';
+        focus.push('--test-name-pattern=tablet staff');
+    }
+    if(browser && process.argv.includes('--counter-check'))focus.push('--test-name-pattern=counter acceptance');
+    if(browser && process.argv.includes('--edges'))focus.push('--test-name-pattern=shop edges');
     if(focus.length) suites=['test/browser-check.js'];
     const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...focus, ...suites], { env, stdio: 'inherit' });
     process.exitCode = run.status ?? 1;

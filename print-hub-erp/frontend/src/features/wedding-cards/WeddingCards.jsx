@@ -370,6 +370,7 @@ function WeddingCards({ initialCards, customers }) {
 
     const handleAttachmentChange = (e) => {
         const file = e.target.files[0];
+        e.target.value='';
         if (file) {
             setOrderForm({
                 ...orderForm,
@@ -1010,6 +1011,7 @@ function WeddingCards({ initialCards, customers }) {
                                         <span>{orderForm.attachmentName}</span>
                                         <button
                                             type="button"
+                                            aria-label="Remove attachment"
                                             onClick={() => setOrderForm({ ...orderForm, attachmentName: '', attachmentFile: null })}
                                         >
                                             ×

@@ -41,6 +41,7 @@ export default function Services({ inks:initialInks, papers, history, purchases,
     const inks=products.filter(p=>p.category==='Ink').map(p=>({...p.details,...p,stockKg:p.stock,desc:p.description??p.details?.desc}));
     papers=products.filter(p=>p.category==='Paper').map(p=>({...p.details,...p,currentReams:p.stock,pricePerReam:p.basePrice,desc:p.description??p.details?.desc}));
     const stockSubmission=useRef(null);
+    const paperRequests=useRef(new Map());
     const invoiceId=useRef(null);
     const [saving,setSaving]=useState(false);
     const [historySearch, setHistorySearch] = useState('');
@@ -241,6 +242,13 @@ export default function Services({ inks:initialInks, papers, history, purchases,
         return { subtotal, gstTax, shipping, total, totalItems };
     }, [cart]);
 
+    function minimumSaved(row,result){
+        if(row.kind==='Card')return;
+        setProducts(list=>list.map(p=>p.id===row.id && p.updatedAt===row.updatedAt?{...p,...result}:p));
+        setCart(list=>list.map(item=>item.id===row.id && item.version===row.updatedAt
+            ? {...item,version:result.updatedAt}:item));
+    }
+
     const handleConfirmPurchase = async () => {
         if (!cart.length || saving) return;
         setSaving(true);
@@ -398,7 +406,7 @@ export default function Services({ inks:initialInks, papers, history, purchases,
 
             {/* ===== Main Body ===== */}
             <main className="svc-body">
-                <StockAlerts products={products}/>
+                <StockAlerts products={products} onSaved={minimumSaved}/>
                 <div className="svc-hero-header">
                     <div>
                         <h1 className="svc-hero-title">Services & Press Logistics</h1>
@@ -811,10 +819,8 @@ export default function Services({ inks:initialInks, papers, history, purchases,
                                         onChange={(e) => setHistoryCategory(e.target.value)}
                                     >
                                         <option value="All">All Categories</option>
-                                        <option value="Royal">Royal</option>
-                                        <option value="Floral">Floral</option>
-                                        <option value="Scroll">Scroll</option>
-                                        <option value="General">General</option>
+                                        {[...new Set(['Royal','Floral','Scroll','General',...stockHistory.map(row=>row.category)])]
+                                            .filter(Boolean).map(category=><option key={category}>{category}</option>)}
                                     </select>
 
                                     <button className="svc-btn-add-stock" onClick={() => {stockSubmission.current=crypto.randomUUID();setAddStockModalOpen(true);}}>
@@ -834,9 +840,9 @@ export default function Services({ inks:initialInks, papers, history, purchases,
                                             <th>Date</th>
                                             <th>Card Design</th>
                                             <th>Category</th>
-                                            <th>Qty Added</th>
+                                            <th>Quantity</th>
                                             <th>Unit Valuation</th>
-                                            <th>Total Added Value</th>
+                                            <th>Movement Value</th>
                                             <th>Batch / Notes</th>
                                         </tr>
                                     </thead>
@@ -857,7 +863,7 @@ export default function Services({ inks:initialInks, papers, history, purchases,
                                                     <td>
                                                         <span className="svc-category-badge">{row.category}</span>
                                                     </td>
-                                                    <td className="svc-qty-added">+{row.quantity}</td>
+                                                    <td className="svc-qty-added">{row.type==='IN'?'+':row.type==='OUT'?'−':''}{row.quantity}</td>
                                                     <td style={{ fontFamily: 'var(--svc-font-mono)' }}>₹{row.unitPrice}</td>
                                                     <td className="svc-val-added">{row.type} ₹{row.totalValue.toLocaleString('en-IN')}</td>
                                                     <td style={{ color: '#aaa9a4', fontSize: '12.5px' }}>{row.notes || '—'}</td>
@@ -1115,12 +1121,19 @@ export default function Services({ inks:initialInks, papers, history, purchases,
                                         </div>
                                         <button
                                             className="svc-card-action-btn"
-                                            onClick={async()=>{
+                                            disabled={saving}
+                                            onClick={async event=>{
+                                                if(saving||event.detail>1)return;
+                                                setSaving(true);
+                                                const submissionId=paperRequests.current.get(paper.id)??crypto.randomUUID();
+                                                paperRequests.current.set(paper.id,submissionId);
                                                 try{
-                                                    const row=await api.post('/stock-history',{itemName:paper.name,category:'Paper',quantity:1,type:'REQUEST',notes:'Replenishment requested'});
+                                                    const row=await api.post('/stock-history',{submissionId,itemName:paper.name,category:'Paper',quantity:1,type:'REQUEST',notes:'Replenishment requested'});
                                                     setStockHistory(prev=>[{...row,cardTitle:row.itemName,date:new Date(row.createdAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}),totalValue:0},...prev]);
+                                                    paperRequests.current.delete(paper.id);
                                                     showToast('Replenishment request logged for '+paper.name);
                                                 }catch(error){showToast(error.message);}
+                                                finally{setSaving(false);}
                                             }}
                                         >
                                             <span>Request Ream Order</span>

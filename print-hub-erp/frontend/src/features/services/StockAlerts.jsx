@@ -2,13 +2,15 @@ import React,{useEffect,useState} from 'react';
 import api,{session} from '../../services/api';
 import '../orders/BusinessTools.css';
 
-export default function StockAlerts({products}){
+export default function StockAlerts({products,onSaved}){
     const [rows,setRows]=useState([]);
     const [notice,setNotice]=useState('Checking stock…');
     const [all,setAll]=useState(false);
     const [busy,setBusy]=useState(false);
     const admin=session.getSnapshot().user?.role==='ADMIN';
+    const localChange=React.useRef(false);
     useEffect(()=>{
+        if(localChange.current){localChange.current=false;return;}
         let active=true;
         api.get('/inventory-levels').then(data=>{if(active){setRows(data);setNotice('');}})
             .catch(error=>{if(active)setNotice(error.message);});
@@ -23,6 +25,7 @@ export default function StockAlerts({products}){
             const result=await api.put('/inventory-levels',{id:row.id,kind:row.kind,
                 version:row.updatedAt,minimumStock:input===''?null:Number(input)});
             setRows(list=>list.map(x=>x===row?{...x,...result}:x));
+            if(row.kind!=='Card'){localChange.current=true;onSaved(row,result);}
             setNotice('Minimum saved.');
         }catch(error){setNotice(error.message);}
         finally{setBusy(false);}

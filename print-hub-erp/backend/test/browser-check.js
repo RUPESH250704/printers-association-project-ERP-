@@ -10,6 +10,7 @@ import { fixture } from './fixture.js';
 
 const require = createRequire(import.meta.url);
 const dist = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+const smoke=process.env.ERP_PRODUCTION_SMOKE && process.env.ERP_PRODUCTION_SMOKE===process.env.ERP_TEST_DB;
 let liveStorage;
 let uploadRoot, origin, server, browser, prisma, accounts;
 
@@ -17,21 +18,27 @@ before(async () => {
     const { chromium } = require(process.env.ERP_PLAYWRIGHT_PATH || 'playwright-core');
     await access(dist + 'index.html');
     const site = express();
-    server = await new Promise(resolve => {
-        const listener = site.listen(0, '127.0.0.1', () => resolve(listener));
-    });
-    origin = 'http://127.0.0.1:' + server.address().port;
+    const args=['--enable-unsafe-swiftshader'];
+    if(smoke){
+        const {productionServer}=await import('./production-smoke.js');
+        server=await productionServer(site,args);
+    }else server=require('node:http').createServer(site);
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    origin = (smoke?'https':'http')+'://127.0.0.1:' + server.address().port;
     process.env.CLIENT_URL = origin;
     uploadRoot=process.env.ERP_TEST_UPLOAD_ROOT;
     ({ prisma, accounts } = await fixture());
     const { default: api } = await import('../src/app.js');
-    if(process.env.ERP_LIVE_STORAGE_DB===process.env.ERP_TEST_DB){
+    if(smoke){
+        const {trackObjects}=await import('./production-smoke.js');
+        liveStorage=await trackObjects();
+    }else if(process.env.ERP_LIVE_STORAGE_DB===process.env.ERP_TEST_DB){
         liveStorage=await (await import('./live-storage.js')).connectTestBucket();
     }
     site.use((req, res, next) => req.path.startsWith('/api/') ? api(req, res, next) : next());
     site.use(express.static(dist));
     site.get('*', (req, res) => res.sendFile('index.html', { root: dist }));
-    browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] });
+    browser = await chromium.launch({ headless: true, args });
 });
 
 after(async () => {
@@ -51,7 +58,16 @@ async function openCounter(t) {
         if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ contentType: 'text/css', body: '' });
         return route.abort();
     });
-    return { context, page: await context.newPage() };
+    const page=await context.newPage();
+    page.on('pageerror',error=>console.log('CHECK script error',error.name));
+    page.on('console',entry=>{
+        if(entry.type()==='error' && !entry.text().startsWith('Failed to load resource'))
+            console.log('CHECK console error',entry.text().includes('WebGL')?'graphics':'other');
+    });
+    page.on('requestfailed',request=>{
+        if(!request.failure()?.errorText.includes('ABORTED'))console.log('CHECK network failure',request.resourceType(),request.failure()?.errorText);
+    });
+    return {context,page};
 }
 
 async function fillPrivate(field, value) {
@@ -1155,10 +1171,362 @@ test('tablet staff can retry a slow failed page and browse a private thumbnail',
     await modal.waitFor({state:'detached'});
     const card=await prisma.weddingCard.findFirstOrThrow({where:{title:'Tablet proof'}});
     assert.ok(card.thumbnailUrl && card.thumbnailUrl!==card.imageUrl);
-    assert.deepEqual(await readFile(join(uploadRoot,'image',card.imageUrl.split('/').at(-1))),image);
+    if(smoke){
+        const {uploadService}=await import('../src/services/upload.service.js');
+        assert.ok((await uploadService.read(card.imageUrl.split('/').slice(4).join('/'),'image')).bytes.equals(image));
+        assert.ok((await page.context().cookies()).some(c=>c.name==='erpRefresh'&&c.httpOnly&&c.secure));
+    }else assert.deepEqual(await readFile(join(uploadRoot,'image',card.imageUrl.split('/').at(-1))),image);
     const files=[];
     page.on('request',r=>{if(r.url().includes('/api/upload/'))files.push(new URL(r.url()).pathname);});
     await page.reload();
     await page.waitForFunction(()=>document.querySelector('img[alt="Tablet proof"]')?.naturalWidth===640);
     assert.ok(files.includes(card.thumbnailUrl)&&!files.includes(card.imageUrl));
+    if(smoke){
+        await page.locator('.wc-card').filter({hasText:'Tablet proof'}).locator('[title="Order Now"]').click();
+        await page.locator('[name=expectedDeliveryDate]').fill('2035-01-01');
+        await page.locator('.wc-btn-order-submit').click();
+        await page.locator('.wc-order-modal').waitFor({state:'detached'});
+        const other=(await openCounter(t)).page;
+        await other.goto(origin+'/orders');
+        await login(other,'USER');
+        await other.locator('summary').filter({hasText:'Tablet proof'}).click();
+        assert.equal(await other.getByText('Cancel order').count(),0);
+        await other.getByRole('button',{name:'Reports',exact:true}).click();
+        await other.getByText(/Business report ·/).waitFor();
+        console.log('CHECK HTTPS production cookies, thumbnail, employee order and report');
+    }
+});
+
+test('shop acceptance paper requests, history filters and charts',async t=>{
+    const {page}=await openCounter(t);
+    await page.goto(origin+'/services');
+    await login(page,'USER');
+    await page.locator('.svc-tab-btn').nth(3).click();
+    const button=page.getByText('Request Ream Order',{exact:true}).first();
+    const before=await prisma.stockHistory.count({where:{type:'REQUEST'}});
+    const result=page.waitForResponse(r=>r.url().endsWith('/api/stock-history'));
+    await button.dblclick();
+    assert.equal((await result).status(),201);
+    const row=await (await result).json();
+    assert.equal(await prisma.stockHistory.count({where:{type:'REQUEST'}}),before+1);
+    await page.reload();
+    await page.locator('.svc-tab-btn').nth(1).click();
+    for(const i of [1,0])await page.locator('.svc-view-toggle-btn').nth(i).click();
+    const search=page.getByPlaceholder('Search card or batch...');
+    await search.fill(row.itemName);
+    await page.locator('tbody tr').filter({hasText:'Replenishment requested'}).first().waitFor();
+    await page.locator('select.svc-select').selectOption('Floral');
+    assert.equal(await page.getByText('Replenishment requested').count(),0);
+    await page.locator('select.svc-select').selectOption('Paper');
+    assert.equal(await page.locator('tbody tr').filter({hasText:'Replenishment requested'}).first().locator('.svc-qty-added').innerText(),'1');
+    await page.locator('select.svc-select').selectOption('All');
+    await page.getByText('Replenishment requested').first().waitFor();
+});
+
+test('shop acceptance ink minimum then checkout without reloading',async t=>{
+    const {page}=await openCounter(t);
+    await page.goto(origin+'/services');
+    await login(page,'ADMIN');
+    const alerts=page.locator('details.biz-tools');
+    await alerts.locator('summary').click();
+    await alerts.getByLabel('Show all tracked items').check();
+    const ink=await prisma.service.findFirstOrThrow({where:{category:'Ink',isActive:true},orderBy:{id:'asc'}});
+    const form=alerts.locator('form').filter({hasText:ink.name}).first();
+    await form.locator('input').fill(String(ink.stock+1));
+    await form.locator('button').click();
+    await alerts.getByText(/Minimum saved/).waitFor();
+    await page.locator('.svc-tab-btn').nth(2).click();
+    const item=page.locator('.svc-ink-card').filter({hasText:ink.name}).first();
+    await item.locator('.svc-step-btn').last().click();
+    await item.locator('.svc-step-btn').first().click();
+    await item.locator('.svc-qty-input').fill('2');
+    await item.locator('.svc-search-input').fill('55');
+    await item.locator('.svc-btn-add-cart').click();
+    await page.locator('.svc-btn-add-stock').first().click();
+    await page.locator('.svc-cart-drawer .svc-step-btn').last().click();
+    await page.locator('.svc-cart-drawer .svc-step-btn').first().click();
+    await page.locator('.svc-cart-remove-btn').click();
+    await page.locator('.svc-cart-close-btn').first().click();
+    await item.locator('.svc-btn-add-cart').click();
+    await page.locator('.svc-btn-add-stock').first().click();
+    const result=page.waitForResponse(r=>r.url().endsWith('/api/ink-purchases'));
+    await page.locator('.svc-btn-confirm-purchase').click();
+    assert.equal((await result).status(),200);
+    const saved=await prisma.service.findUniqueOrThrow({where:{id:ink.id}});
+    assert.equal(saved.stock,ink.stock+2);
+    assert.equal(Number(saved.basePrice),55);
+    await page.locator('.svc-btn-submit').last().click();
+    await form.getByText(ink.name,{exact:true}).waitFor();
+    assert.match(await form.innerText(),/In stock/);
+});
+
+test('counter acceptance login, administrator safeguards, own PIN and lock',async t=>{
+    const {page}=await openCounter(t);
+    const btn=name=>page.getByRole('button',{name,exact:true});
+    await page.goto(origin+'/settings');
+    await page.locator('input[name=email]').fill(accounts.ADMIN.email);
+    await fillPrivate(page.locator('input[name=pass]'),randomBytes(12).toString('hex'));
+    await page.locator('.btn-show-pass').focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('input[name=pass]').getAttribute('type'),'text');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('input[name=pass]').getAttribute('type'),'password');
+    await btn('Login').click();
+    await page.getByText('Invalid email or password.').waitFor();
+    await login(page,'ADMIN');
+    await page.locator('#staff-account').selectOption(String(accounts.ADMIN.id));
+    for(const action of ['Deactivate Account','Change to User']){
+        const result=page.waitForResponse(r=>r.request().method()==='PATCH');
+        await btn(action).click();
+        assert.equal((await result).status(),409);
+    }
+    for(const action of ['Change to Admin','Change to User']){
+        await page.locator('#staff-account').selectOption(String(accounts.USER.id));
+        const result=page.waitForResponse(r=>r.request().method()==='PATCH');
+        await btn(action).click();
+        assert.equal((await result).status(),200);
+    }
+    const pin=String((Number(accounts.ADMIN.pin)+1)%10000).padStart(4,'0');
+    await fillPrivate(page.locator('#pin-password'),accounts.ADMIN.password);
+    await fillPrivate(page.locator('#new-pin-0'),pin);
+    await fillPrivate(page.locator('#confirm-pin-0'),pin);
+    const saved=page.waitForResponse(r=>r.url().endsWith('/auth/display-pin'));
+    await btn('Save PIN').click();
+    assert.equal((await saved).status(),204);
+    accounts.ADMIN.pin=pin;
+    await page.goto(origin+'/wedding-cards');
+    await page.locator('.wc-btn-display').click();
+    await fillPrivate(page.locator('#pin-slot-0'),pin);
+    await btn('Verify & Display Cards').click();
+    await page.locator('.wc-badge-customer').waitFor();
+    await page.locator('.wc-btn-admin-mode').first().click();
+    await fillPrivate(page.locator('#unlock-pin'),pin);
+    await page.locator('.wc-pin-dialog [type=submit]').click();
+    await page.locator('.wc-btn-add').waitFor();
+});
+
+test('counter acceptance full image order, production stages, archive and charts',async t=>{
+    const {page}=await openCounter(t);
+    const btn=name=>page.getByRole('button',{name,exact:true});
+    const failures=[];
+    page.on('pageerror',e=>failures.push(e.name));
+    await page.goto(origin+'/settings');
+    await login(page,'ADMIN');
+    const customers=page.locator('details').filter({hasText:'Manage customers'}).first();
+    await customers.locator('summary').click();
+    const name='Rose acceptance '+randomBytes(3).toString('hex');
+    for(const [key,value] of Object.entries({name,phone:'0000000015',company:'Rose',email:'shop@example.invalid',address:'Garden Road'}))
+        await customers.locator('[name='+key+']').fill(value);
+    await customers.locator('button').first().click();
+    await customers.getByText('Saved.').waitFor();
+    const buyer=await prisma.customer.findFirstOrThrow({where:{name}});
+    await page.goto(origin+'/wedding-cards');
+    await page.waitForFunction(()=>document.querySelectorAll('.wc-hero-carousel-container img').length===7);
+    const face=page.getByRole('button',{name:'Preview design 1',exact:true});
+    const position=()=>face.evaluate(el=>el.parentElement.style.transform);
+    const start=await position();
+    await page.waitForTimeout(300);
+    assert.notEqual(await position(),start);
+    await page.locator('.wc-card').first().locator('[title="Order Now"]').click();
+    const modal=page.locator('.wc-order-modal');
+    const field=key=>modal.locator('[name='+key+']');
+    await field('customerId').selectOption(String(buyer.id));
+    await field('colorType').selectOption('multi');
+    await field('quantity').fill('7');
+    await field('price').fill('60.50');
+    await field('advanceAmount').fill('23.5');
+    await field('advanceMethod').selectOption('UPI');
+    await field('description').fill('Blue and gold');
+    await field('expectedDeliveryDate').fill('2035-01-02');
+    const png=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64');
+    await modal.locator('[type=file]').setInputFiles({name:'blue.png',mimeType:'image/png',buffer:png});
+    const posted=page.waitForResponse(r=>r.url().endsWith('/api/print-orders'));
+    await modal.locator('.wc-btn-order-submit').click();
+    const order=await (await posted).json();
+    assert.equal(order.remainingAmount,400);
+    assert.equal(order.colorType,'multi');
+    assert.equal(order.customer.phone,buyer.phone);
+    assert.equal(order.attachmentName,'blue.png');
+    const go=path=>page.goto(origin+path);
+    await go('/orders');
+    const detail=page.locator('details').filter({hasText:order.orderNo});
+    await detail.locator('summary').click();
+    const file=page.waitForEvent('download');
+    await detail.getByText('blue.png').click();
+    assert.ok((await readFile(await (await file).path())).equals(png));
+    const row=detail.locator('xpath=ancestor::tr');
+    for(const status of ['Printing','Packing','Ready','Designing','Paid & Complete']){
+        const result=page.waitForResponse(r=>r.request().method()==='PUT' && r.url().endsWith('/print-orders/'+order.id));
+        await row.locator('.ord-status-select').selectOption(status);
+        assert.equal((await (await result).json()).status,status);
+    }
+    await row.getByLabel('Final payment method').selectOption('Card');
+    await row.locator('.ord-btn-confirm').click();
+    await detail.waitFor({state:'detached'});
+    const record=await prisma.order.findUniqueOrThrow({where:{id:order.id},include:{payments:true}});
+    assert.equal(record.status,'COMPLETED');
+    assert.equal(record.payments.reduce((n,p)=>n+Number(p.amount),0),423.5);
+    assert.equal(record.print.expectedDeliveryDate,'2035-01-02');
+    assert.equal(record.print.description,'Blue and gold');
+    await btn('Activity').click();
+    const log=await prisma.activity.findFirstOrThrow({where:{recordId:String(order.id),action:'Order completed'}});
+    assert.equal(log.employeeId,accounts.ADMIN.id);
+    await page.locator('.biz-panel p').filter({hasText:'Order completed #'+order.id}).first().waitFor();
+    await go('/settings');
+    await customers.locator('summary').click();
+    await customers.locator('select').selectOption(String(buyer.id));
+    page.once('dialog',dialog=>dialog.dismiss());
+    await customers.getByText('Remove',{exact:true}).click();
+    assert.ok((await prisma.customer.findUniqueOrThrow({where:{id:buyer.id}})).isActive);
+    page.once('dialog',dialog=>dialog.accept());
+    await customers.getByText('Remove',{exact:true}).click();
+    await customers.getByText('Removed.').waitFor();
+    assert.ok(!(await prisma.customer.findUniqueOrThrow({where:{id:buyer.id}})).isActive);
+    await go('/orders');
+    await btn('Customers').click();
+    await page.getByLabel('Customer history').selectOption(String(buyer.id));
+    await page.locator('.biz-panel').getByText(/Garden Road/).first().waitFor();
+    await detail.locator('summary').click();
+    await detail.getByText(/Advance/).first().waitFor();
+    await go('/dashboard');
+    const {day}=await import('../src/services/financial.js');
+    const today=Date.parse(day(new Date()));
+    const orders=await prisma.order.findMany({where:{status:{not:'CANCELLED'}}});
+    const payments=await prisma.payment.findMany();
+    const chart=page.locator('.ph-chart-svg');
+    for(const [i,n] of [7,30,60,90].entries()){
+        await page.locator('.ph-timeframe-btn').click();
+        await page.locator('.ph-timeframe-item').nth(i).click();
+        const within=d=>Date.parse(d)<=today && Date.parse(d)>today-n*86400000;
+        const included=orders.filter(o=>within(o.print?.dateOrdered||day(o.createdAt)));
+        const done=included.filter(o=>o.status==='COMPLETED').length;
+        const net=payments.filter(p=>p.paidOn&&within(day(p.paidOn))).reduce((s,p)=>s+Math.round(Number(p.amount)*100),0)/100;
+        for(const [key,value] of Object.entries({orders:included.length,completed:done,remaining:included.length-done,revenue:'₹'+net.toLocaleString('en-IN')}))
+            assert.equal(await page.locator('.ph-stat-'+key+' .ph-stat-value').innerText(),String(value));
+        await chart.hover();
+        await page.locator('.ph-chart-tooltip').waitFor();
+        assert.ok(await chart.evaluate(el=>![...el.querySelectorAll('path')].some(p=>/NaN|Infinity/.test(p.getAttribute('d')))));
+    }
+    assert.equal(await prisma.order.count({where:{orderNo:record.orderNo}}),1);
+    assert.deepEqual(failures,[]);
+});
+
+test('shop edges mobile chart and menu navigation',async t=>{
+    const {page}=await openCounter(t);
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(origin+'/dashboard');
+    await login(page,'ADMIN');
+    const chart=page.locator('.ph-chart-svg');
+    await chart.scrollIntoViewIfNeeded();
+    const box=await chart.boundingBox();
+    for(const x of [5,box.width-5]){
+        await chart.hover({position:{x,y:80}});
+        const tip=page.locator('.ph-chart-tooltip');
+        await tip.waitFor();
+        const bounds=await tip.boundingBox();
+        console.log('CHECK mobile chart',Math.round(bounds.x),Math.round(bounds.x+bounds.width));
+        assert.ok(bounds.x>=0 && bounds.x+bounds.width<=390);
+    }
+    for(const [prefix,label,route] of [['ph','Settings','settings'],['set','Services','services'],['svc','Orders','orders'],['ord','Wedding','wedding-cards'],['wc','Dashboard','dashboard']]){
+        await page.locator(prefix==='ph'?'.ph-profile-avatar-btn':'.'+prefix+'-btn-profile-circle').click();
+        await page.locator('.'+prefix+'-dropdown-item').filter({hasText:label}).click();
+        await page.waitForURL(origin+'/'+route);
+    }
+});
+
+test('shop edges missing image, interrupted save, reselected attachment and expired order',async t=>{
+    const {page}=await openCounter(t);
+    const user=accounts.USER;
+    const stub=await prisma.weddingCard.create({data:{title:'Missing image',category:'Royal',priceFrom:25,stock:10,
+        imageUrl:'/api/upload/image/images/123-aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa.png'}});
+    t.after(()=>prisma.weddingCard.update({where:{id:stub.id},data:{isActive:false}}));
+    await page.goto(origin+'/wedding-cards');
+    await login(page,'USER');
+    await page.getByText('Could not load a private card image.').waitFor();
+    await page.locator('.wc-card').filter({hasText:stub.title}).locator('[title="Order Now"]').click();
+    const modal=page.locator('.wc-order-modal');
+    await modal.locator('[name=expectedDeliveryDate]').fill('2035-01-01');
+    await modal.locator('[name=description]').fill('Network interruption');
+    const attach=modal.locator('[type=file]');
+    const png=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64');
+    const file={name:'local.png',mimeType:'image/png',buffer:png};
+    await attach.setInputFiles(file);
+    await modal.locator('.wc-attachment-badge button').click();
+    assert.equal(await attach.evaluate(el=>el.files.length),0);
+    await attach.setInputFiles(file);
+    await modal.locator('.wc-attachment-badge button').click();
+    await page.route('**/api/print-orders',r=>r.abort('internetdisconnected'),{times:1});
+    await modal.locator('[type=submit]').click();
+    await modal.locator('[type=submit]:enabled').waitFor();
+    assert.equal(await modal.locator('[name=description]').inputValue(),'Network interruption');
+    await page.route('**/api/print-orders',async r=>{
+        await prisma.authSession.updateMany({where:{userId:user.id},data:{expiresAt:new Date(Date.now()-1000)}});
+        await r.continue();
+    },{times:1});
+    await modal.locator('[type=submit]').click();
+    await page.waitForURL('**/login');
+    assert.equal(await prisma.order.count({where:{notes:'Network interruption'}}),0);
+});
+
+test('shop edges stock decreases and restorations, service controls and safe removal',async t=>{
+    const {page}=await openCounter(t);
+    await page.goto(origin+'/login');
+    await login(page,'ADMIN');
+    const modal=page.locator('.wc-modal');
+    const title='Movement example';
+    await page.locator('.wc-btn-add').click();
+    for(const [key,value] of Object.entries({title,category:'Traditional',price:'12',stock:'8'}))
+        await modal.locator('[name='+key+']').fill(value);
+    await modal.locator('[type=submit]').click();
+    await modal.waitFor({state:'detached'});
+    const card=page.locator('.wc-card').filter({hasText:title});
+    for(const [field,n] of [['stock',3],['addStock',5]]){
+        await card.locator('[title="Edit card"]').click();
+        await modal.locator('[name='+field+']').fill(String(n));
+        await modal.locator('[type=submit]').click();
+        await modal.waitFor({state:'detached'});
+    }
+    const saved=await prisma.weddingCard.findFirstOrThrow({where:{title},include:{history:{orderBy:{id:'asc'}}}});
+    assert.equal(saved.stock,8);
+    assert.deepEqual(saved.history.map(h=>[h.type,h.quantity]),[['IN',8],['OUT',5],['IN',5]]);
+    await page.locator('.wc-btn-profile-circle').click();
+    await page.locator('.wc-dropdown-item').filter({hasText:'Services'}).click();
+    const open=text=>page.getByText(text,{exact:true}).first().click();
+    const overview=()=>page.locator('.svc-tab-btn').first().click();
+    await open('Open Stock Dashboard');
+    await page.getByPlaceholder('Search card or batch...').fill(title);
+    await page.locator('select.svc-select').selectOption('Traditional');
+    const quantities=await page.locator('.svc-qty-added').allInnerTexts();
+    assert.ok(quantities.includes('−5') && quantities.includes('+5'));
+    await open('Log Stock Addition');
+    await page.getByPlaceholder('e.g. Golden Royal Invitation').fill('Invalid stock');
+    await page.getByPlaceholder('e.g. 100',{exact:true}).fill('-2');
+    await page.getByPlaceholder('e.g. 45',{exact:true}).fill('5');
+    await open('Confirm Stock Addition');
+    assert.ok(await page.locator('.svc-modal-box input:invalid').count()>0);
+    await page.locator('.svc-btn-cancel').click();
+    await open('Log Stock Addition');
+    await page.locator('.svc-cart-close-btn').click();
+    assert.equal(await prisma.stockHistory.count({where:{itemName:'Invalid stock'}}),0);
+    await overview();
+    await open('Inspect Paper Stocks');
+    await page.locator('.svc-paper-grid').waitFor();
+    await overview();
+    await open('Browse & Purchase Inks');
+    await page.locator('.svc-btn-add-stock').first().click();
+    await open('Browse Inks');
+    await overview();
+    await open('Manage services');
+    const editor=page.locator('details.set-card').filter({hasText:'Manage services'});
+    await editor.locator('[name=name]').fill('Trim proof');
+    await editor.locator('[name=basePrice]').fill('12.50');
+    await editor.locator('button').first().click();
+    await editor.getByText('Saved.').waitFor();
+    page.once('dialog',dialog=>dialog.dismiss());
+    await open('Remove');
+    assert.ok(await prisma.service.count({where:{name:'Trim proof',isActive:true}}));
+    page.once('dialog',dialog=>dialog.accept());
+    await open('Remove');
+    await editor.getByText('Removed.').waitFor();
+    assert.equal(await prisma.service.count({where:{name:'Trim proof',isActive:false}}),1);
 });
